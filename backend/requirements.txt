@@ -1,0 +1,12 @@
+# Installed by the Dockerfile (torch comes from the CPU-only index there).
+fastapi
+uvicorn
+python-multipart
+httpx
+python-dotenv
+numpy
+pillow
+huggingface_hub
+transformers>=5.8
+opencv-python-headless
+rich

@@ -1,0 +1,19 @@
+[project]
+name = "hot-cold-backend"
+version = "0.1.0"
+description = "Hot / Cold: guess the hidden photo. Clipstral + Mistral Large 4 + Voxtral."
+requires-python = ">=3.11"
+dependencies = [
+    "torch>=2.4",
+    "torchvision",
+    "transformers>=5.8",
+    "pillow",
+    "numpy",
+    "fastapi",
+    "uvicorn",
+    "python-multipart",
+    "httpx",
+    "python-dotenv",
+    "rich",
+    "opencv-python>=5.1.0.95",
+]

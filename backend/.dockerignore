@@ -1,0 +1,6 @@
+.venv
+.env
+bank
+data
+__pycache__
+*.pyc

@@ -1,0 +1,14 @@
+# secrets
+.env
+.env.local
+# local environments and builds
+.venv/
+node_modules/
+.next/
+__pycache__/
+*.tsbuildinfo
+.DS_Store
+.vercel
+# local image bank (Unsplash Lite: internal use only, never push)
+backend/data/
+backend/bank/

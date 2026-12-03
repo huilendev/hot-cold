@@ -1,0 +1,202 @@
+# Hot / Cold — API contract
+
+The contract between the web UI (`web/`, built with Claude, deployed on Vercel for previews) and the backend (`backend/`, built with Mistral Vibe, deployed as a Hugging Face Space). Both sides follow this file. If something here has to change, change this file first.
+
+- Base URL: `NEXT_PUBLIC_API_URL` in the web app (local: `http://localhost:8000`).
+- All bodies are JSON unless noted. All responses include `events` for the "How it works" panel.
+- The Mistral API key lives only in the backend. The web app never calls Mistral directly.
+- CORS: the backend allows `http://localhost:3000` and any `https://*.vercel.app` origin, plus origins listed in `ALLOWED_ORIGINS`.
+
+## Game rules (shared by both sides)
+
+- One hidden target image in a bank of `total` images.
+- The player has `max_guesses` guesses (default 8). Each guess is a phrase in any language.
+- A guess is scored by the **rank** of the target among all bank images for that phrase (1 = best).
+- The player wins when a guess puts the target in the top `win_rank` (3). The round ends on a win or when guesses run out.
+- Heat goes from 0 (freezing) to 1 (found): `heat = 1 - ln(rank) / ln(total)`, rounded to 3 decimals.
+- Labels by heat, so they mean the same whatever the bank size (tunable in the backend config):
+
+| Heat | `label` | With 5,000 photos |
+| --- | --- | --- |
+| top 3 | `found` | #1–3 |
+| 0.75 or more | `burning` | #2–8 |
+| 0.5 to 0.75 | `hot` | #9–70 |
+| 0.25 to 0.5 | `warm` | #71–594 |
+| 0.1 to 0.25 | `cold` | #595–2,140 |
+| under 0.1 | `freezing` | #2,141–5,000 |
+
+## Shared types
+
+```ts
+type Image = {
+  id: string;          // bank id
+  url: string;         // display URL (already sized for the UI, ~640px wide)
+  thumb: string;       // small URL (~200px wide)
+  width: number;
+  height: number;
+  blur_hash?: string;  // placeholder while loading
+  credit?: { name: string; url: string }; // photographer / source page
+};
+
+type Event = {
+  model: "clipstral" | "mistral-large-4" | "voxtral" | "system";
+  step: string;        // machine name, e.g. "embed_text", "search", "write_line", "tts", "transcribe"
+  detail: string;      // one plain-English sentence for the side panel
+  ms: number;          // how long the step took
+};
+
+type Label = "found" | "burning" | "hot" | "warm" | "cold" | "freezing";
+
+// The hidden photo, pixelated. Average color of each cell, row-major, as "#rrggbb".
+// The UI draws it as the main visual; it gets sharper as the player gets closer.
+type Mosaic = { cols: number; rows: number; colors: string[] };
+```
+
+## The mosaic
+
+The hidden photo is always on screen as a mosaic. Its resolution follows the **best** rank so far (it never gets blurrier):
+
+| Best label so far | `cols` |
+| --- | --- |
+| none yet (round start) | 8 |
+| `freezing` | 8 |
+| `cold` | 12 |
+| `warm` | 18 |
+| `hot` | 28 |
+| `burning` | 44 |
+| `found` | full photo, via `/api/reveal` |
+
+`rows = max(1, round(cols × height / width))`. The backend never sends the target's URL or id before the round ends, so the mosaic is the only view of it.
+
+## `GET /api/health`
+
+Answers right away, even while the backend is still loading Clipstral or building the bank.
+Game routes return `503` until `ready` is true; the UI shows `status` and `progress` meanwhile.
+
+```json
+{ "ok": true, "ready": true, "status": "Ready", "progress": 1.0, "total": 2400, "targets": 300, "win_rank": 3,
+  "model": "mistral-multimodal-embed", "device": "cpu", "api_key": true }
+```
+
+## `GET /api/img/<id>.jpg` and `GET /api/img/<id>_t.jpg`
+
+Photos of the bank (640 px and 240 px wide). `Image.url` and `Image.thumb` come as these relative
+paths; the UI prefixes them with the backend URL.
+
+## `POST /api/round`
+
+Starts a round. The target is chosen by the backend and never sent before the round ends.
+
+Request:
+```json
+{ "lang": "es", "mode": "random" }
+```
+`lang`: `"es"` or `"en"` (language of Le Chonk's lines). `mode`: `"random"` for now; `"daily"` later.
+
+Response:
+```json
+{
+  "round_id": "r_8f3c…",
+  "total": 5000,
+  "max_guesses": 8,
+  "intro": "Escondí una foto entre 5.000. Describímela.",
+  "mosaic": { "cols": 4, "rows": 3, "colors": ["#c4001d", "…"] },
+  "events": [{ "model": "mistral-large-4", "step": "write_line", "detail": "Le Chonk wrote the intro line", "ms": 812 }]
+}
+```
+
+## `POST /api/guess`
+
+Scores one phrase. Must be fast (target: under 1.5 s on the Space CPU). Le Chonk's reaction is a separate call so this one never waits on Large 4.
+
+Request:
+```json
+{ "round_id": "r_8f3c…", "text": "una playa al atardecer" }
+```
+
+Or, to guess with one of the hint photos ("looks like this one", a visual search with Clipstral):
+```json
+{ "round_id": "r_8f3c…", "image_id": "abc123" }
+```
+The query photo itself is left out of the ranking. Repeating the same text or photo returns `422`.
+
+Response:
+```json
+{
+  "guess_number": 3,
+  "guesses_left": 5,
+  "rank": 38,
+  "best_rank": 38,
+  "total": 5000,
+  "heat": 0.573,
+  "label": "hot",
+  "won": false,
+  "over": false,
+  "hints": [Image, Image, Image, Image, Image],
+  "mosaic": { "cols": 10, "rows": 7, "colors": ["#c4001d", "…"] },
+  "events": [
+    { "model": "clipstral", "step": "embed_text", "detail": "Clipstral turned your phrase into 1,024 numbers", "ms": 240 },
+    { "model": "clipstral", "step": "search", "detail": "Compared it with 5,000 images; the hidden one landed at #38", "ms": 6 }
+  ]
+}
+```
+
+- `hints`: the top 5 images for the phrase, **never including the target** (otherwise the hint gives it away).
+- Errors: `404` unknown or expired round, `409` round already over, `422` empty text or longer than 200 characters.
+
+## `POST /api/chonk`
+
+Le Chonk's line (Mistral Large 4). Called by the UI right after `/api/guess`, in parallel with showing the result.
+
+Request:
+```json
+{ "round_id": "r_8f3c…", "moment": "guess" }
+```
+`moment`: `"guess"` (react to the last guess), `"hint"` (player asked for help), `"end"` (round over: Large 4 sees the target image and comments on the player's guesses).
+
+Response:
+```json
+{
+  "line": "¿Playa? Tibio. Pero el sol no está donde pensás.",
+  "events": [{ "model": "mistral-large-4", "step": "write_line", "detail": "Le Chonk read your guesses and wrote a line", "ms": 950 }]
+}
+```
+
+The backend builds the prompt from the round state it already holds (guesses, ranks, labels, language), so the UI sends nothing else.
+
+## `POST /api/give-up`
+
+Ends the round early so the player can see the photo. Request: `{ "round_id": "r_8f3c…" }` · Response: `{ "ok": true }`.
+
+## `GET /api/reveal?round_id=…`
+
+Only after the round is over (`409` otherwise).
+
+```json
+{
+  "target": Image,
+  "guesses": [{ "text": "una playa", "rank": 1240, "label": "cold" }],
+  "won": true,
+  "share": "Hot / Cold · 4/8\n🟦🟨🟧🟥",
+  "events": []
+}
+```
+
+Share squares by label: `freezing`/`cold` = 🟦, `warm` = 🟨, `hot` = 🟧, `burning` = 🟥, `found` = 🟩.
+
+## `POST /api/voice`
+
+Le Chonk's voice (Voxtral TTS). Returns audio, not JSON.
+
+Request: `{ "text": "…", "lang": "es" }` · Response: `audio/mpeg` body, plus header `X-Events` with the events array as JSON.
+
+## `POST /api/transcribe`
+
+Voice guesses (Voxtral transcription). The UI records up to 8 seconds.
+
+Request: `multipart/form-data` with field `audio` (webm/opus or wav) and field `lang`.
+
+Response:
+```json
+{ "text": "una playa al atardecer", "events": [{ "model": "voxtral", "step": "transcribe", "detail": "Voxtral transcribed 3.2 s of audio", "ms": 640 }] }
+```
