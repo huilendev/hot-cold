@@ -103,17 +103,17 @@ const LINES: Record<Lang, Record<Label | "intro" | "hint" | "endWon" | "endLost"
     endWon: ["The sun gave it away, didn't it? Well played."],
     endLost: ["It was a sunset over the sea. You'll get the next one."],
   },
-  es: {
-    intro: ["Escondí una foto entre 5.000. Describímela."],
-    freezing: ["Helado. Estás describiendo otro universo.", "Ni cerca. Probá mirando para arriba."],
-    cold: ["Frío. Pensá en los colores.", "Brr. Lugar equivocado, hora equivocada."],
-    warm: ["Tibio. Algo de eso va.", "Tibio. Quedate con esa palabra y cambiá el resto."],
-    hot: ["Caliente. Ahora, más detalle.", "Caliente. Estás dando vueltas alrededor."],
-    burning: ["Te quemás. Un detalle más.", "Tan cerca que lo huelo."],
-    found: ["La encontraste. Casi me impresionás."],
-    hint: ["Pensá en el final del día."],
-    endWon: ["El sol te la regaló, ¿no? Bien jugado."],
-    endLost: ["Era un atardecer sobre el mar. La próxima la sacás."],
+  fr: {
+    intro: ["J'ai caché une photo. C'est un paysage."],
+    freezing: ["Glacial. Tu décris un autre univers.", "Même pas proche. Essaie de lever les yeux."],
+    cold: ["Froid. Pense au moment de la journée.", "Brr. Mauvais endroit, mauvaise heure."],
+    warm: ["Tiède. Il y a du vrai là-dedans.", "Tiède. Garde ce mot, change le reste."],
+    hot: ["Chaud. Dis-le plus simplement.", "Chaud. Tu tournes autour."],
+    burning: ["Brûlant. Tu y es presque.", "Si proche que je le sens."],
+    found: ["Trouvé. Je suis presque impressionné."],
+    hint: ["Pense à la fin de la journée."],
+    endWon: ["Le soleil t'a aidé, non ? Bien joué."],
+    endLost: ["C'était un coucher de soleil sur la mer. Tu auras la prochaine."],
   },
 };
 const pick = (a: string[], seed: number) => a[seed % a.length];
@@ -133,7 +133,18 @@ export const mockApi: Api = {
       max_guesses: MAX,
       intro: LINES[lang].intro[0],
       mosaic: mosaicFor(MOSAIC_COLS.start),
-      events: [{ model: "mistral-large-4", step: "write_line", detail: "Le Chonk wrote the intro line (simulated)", ms: 480 }],
+      events: [
+        { model: "system", step: "pick", detail: "Picked one of the photos that can be hidden, at random (simulated)", ms: 0 },
+        { model: "system", step: "pixelate", detail: "Pixelated the photo: 12 × 8 squares. Plain code, no model. Only the colors reach your browser, so the real photo can't be peeked at", ms: 3 },
+        {
+          model: "mistral-large-4",
+          step: "write_line",
+          detail: "Le Chonk looked at the hidden photo and wrote his first line (simulated)",
+          ms: 1480,
+          thinking: "The answer is a ▇▇▇▇▇▇ over the sea, category: a landscape. I should only say the category and keep it playful. No colors, no details.",
+          output: LINES[lang].intro[0],
+        },
+      ],
     };
   },
   async guess(id, text, imageId) {
@@ -160,8 +171,26 @@ export const mockApi: Api = {
       hints: hints(text),
       mosaic: mosaicFor(MOSAIC_COLS[labelFromRank(best, TOTAL)]),
       events: [
-        { model: "clipstral", step: "embed_text", detail: "Clipstral turned your phrase into 1,024 numbers (simulated)", ms: 180 + (hash(text) % 120) },
-        { model: "clipstral", step: "search", detail: `Compared it with 5,000 photos; the hidden one landed at #${rank.toLocaleString("en-US")}`, ms: 4 },
+        { model: "clipstral", step: "embed_text", detail: `Turned “${text}” into 1,024 numbers that capture its meaning (simulated)`, ms: 180 + (hash(text) % 120) },
+        {
+          model: "clipstral",
+          step: "search",
+          detail: "Lined up all 5,000 photos by how close their numbers are to yours. These came first:",
+          ms: 4,
+          images: hints(text),
+          output: `The hidden photo is #${rank.toLocaleString("en-US")} of 5,000 (similarity 0.21${hash(text) % 10})`,
+        },
+        ...(rank <= 40
+          ? [{
+              model: "mistral-large-4" as const,
+              step: "judge",
+              detail: `Your guess was close, so it checked whether “${text}” names the hidden photo (simulated)`,
+              ms: 900,
+              thinking: `The answer is “▇▇▇▇▇▇ over the sea”. The guess “${text}” describes the sky at that time of day but…`,
+              output: rank === 1 ? "Same thing: you found it" : "Not the same thing",
+            }]
+          : []),
+        { model: "system", step: "pixelate", detail: "Sharpened the photo: 20 × 13 squares. Plain code, no model", ms: 2 },
       ],
     };
   },
@@ -177,7 +206,16 @@ export const mockApi: Api = {
     return {
       line,
       hints_left: moment === "hint" ? 2 : undefined,
-      events: [{ model: "mistral-large-4", step: "write_line", detail: moment === "guess" ? "Le Chonk read your guesses and wrote a line (simulated)" : moment === "hint" ? "Le Chonk looked at the photo and wrote a vague clue (simulated)" : "Le Chonk looked at the photo and your guesses (simulated)", ms: 640 }],
+      events: [{
+        model: "mistral-large-4",
+        step: "write_line",
+        detail: moment === "guess" ? "Le Chonk compared your guess with the answer (simulated)" : moment === "hint" ? "Le Chonk wrote a hint (simulated)" : "Round over: Le Chonk looked at the photo and your guesses (simulated)",
+        ms: 1640,
+        thinking: moment === "end"
+          ? "The answer was a sunset over the sea. They got close with the sky."
+          : `They said “${last?.text ?? ""}”. The answer is a ▇▇▇▇▇▇ over the sea. Their guess shares the sky but misses the time of day. Nudge toward the end of the day without saying it.`,
+        output: line,
+      }],
     };
   },
   async reveal(id) {
@@ -195,11 +233,5 @@ export const mockApi: Api = {
   async giveUp(id) {
     const r = rounds.get(id);
     if (r) r.over = true;
-  },
-  async voice() {
-    return null; // no voice in test mode
-  },
-  async transcribe() {
-    throw new Error("voice needs the backend");
   },
 };

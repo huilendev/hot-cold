@@ -92,7 +92,6 @@ input {
 .primary,
 .secondary,
 .quiet,
-.mic,
 .link {
   cursor: pointer;
   border: 0;
@@ -100,8 +99,7 @@ input {
 }
 
 .primary,
-.secondary,
-.mic {
+.secondary {
   font-family: var(--font-mono), ui-monospace, monospace;
   font-weight: 700;
   font-size: 1rem;
@@ -121,18 +119,11 @@ input {
   transform: translateY(1px);
 }
 
-.secondary,
-.mic {
+.secondary {
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ink) 55%, transparent);
 }
 
-.mic.on {
-  background: var(--ink);
-  color: var(--bg);
-}
-
-.primary:disabled,
-.mic:disabled {
+.primary:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -227,20 +218,30 @@ input {
 
 /* ---------- Start ---------- */
 
+/* A game's title screen: the name, one line, play. */
 .col.intro {
+  width: min(1100px, 100% - 2.5rem);
   display: grid;
-  justify-items: start;
-  gap: 1.75rem;
-  padding-top: clamp(2rem, 12vh, 8rem);
+  justify-items: center;
+  text-align: center;
+  gap: 1.5rem;
+  min-height: calc(100vh - 12rem);
+  align-content: center;
 }
 
-.pitch {
+.game-title {
   margin: 0;
-  font-size: clamp(2.25rem, 6.5vw, 4rem);
-  line-height: 1.02;
-  letter-spacing: -0.035em;
-  font-weight: 700;
-  max-width: 14ch;
+  font-size: clamp(4rem, 16vw, 11rem);
+  line-height: 0.9;
+  letter-spacing: -0.05em;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.tagline {
+  margin: 0 0 0.5rem;
+  font-size: clamp(1.125rem, 2.6vw, 1.5rem);
+  opacity: 0.85;
 }
 
 .note {
@@ -572,6 +573,12 @@ input {
   letter-spacing: -0.03em;
 }
 
+.answer {
+  margin: 0.5rem 0 0;
+  font-size: 1.375rem;
+  opacity: 0.9;
+}
+
 .squares {
   margin: 0.75rem 0 1.25rem;
   font-size: 1.5rem;
@@ -679,7 +686,7 @@ input {
   top: 0;
   right: 0;
   bottom: 0;
-  width: min(440px, 100vw);
+  width: min(520px, 100vw);
   background: var(--night);
   color: var(--cream);
   transform: translateX(100%);
@@ -715,79 +722,227 @@ input {
 }
 
 .drawer-intro {
-  padding: 0 1.5rem 1rem;
-  font-size: 0.9375rem;
+  padding: 0.25rem 0 1.25rem;
+  font-size: 0.875rem;
   line-height: 1.5;
-  color: #b8b8cc;
+  color: #9a9aae;
   border-bottom: 1px solid var(--night-3);
 }
 
 .drawer-intro p {
-  margin: 0.75rem 0 0;
+  margin: 0.5rem 0 0;
 }
 
 .log {
   flex: 1;
   overflow-y: auto;
-  padding: 0.5rem 1.5rem 2rem;
+  padding: 0 1.5rem 2.5rem;
+  scrollbar-color: var(--night-3) transparent;
 }
 
 .log-empty {
-  color: #b8b8cc;
+  color: #9a9aae;
   font-size: 0.9375rem;
 }
 
-.log-group h3 {
-  margin: 1.25rem 0 0.5rem;
+/* One player action and the model turns it set off, read top to bottom like a chat. */
+.exchange {
+  display: grid;
+  gap: 1rem;
+  padding-top: 1.5rem;
+}
+
+.you {
+  justify-self: end;
+  max-width: 85%;
+  margin: 0;
+  padding: 0.55rem 0.9rem;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--night-3);
   font-size: 0.9375rem;
-  font-weight: 600;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
-.log-group ol {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.turn {
+  --model: #b8b8cc;
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.m-clipstral { --model: #55b3fb; }
+.m-mistral-large-4 { --model: #ff8204; }
+.m-system { --model: #6f6f84; }
+
+.avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--model);
+  color: var(--night);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--cream);
+}
+
+.avatar-game {
+  background: var(--night-2);
+  grid-template-columns: repeat(3, 5px);
+  grid-auto-rows: 5px;
+  gap: 2px;
+  place-content: center;
+}
+
+.avatar-game i {
+  display: block;
+  width: 5px;
+  height: 5px;
+  background: var(--model);
+}
+
+.avatar-game i:nth-child(odd) {
+  background: #b8b8cc;
+}
+
+.turn.cont {
+  margin-top: -0.5rem;
+}
+
+.turn.cont .turn-head {
+  min-height: 0;
+  padding-top: 0;
+}
+
+.turn-body {
+  min-width: 0;
   display: grid;
   gap: 0.4rem;
 }
 
-.ev {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 0.15rem 0.75rem;
-  padding: 0.6rem 0.75rem;
-  border-radius: 10px;
-  background: var(--night-2);
-  border-left: 3px solid var(--model);
+.turn-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-height: 28px;
+  padding-top: 0.2rem;
 }
 
-.ev-model {
-  font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  color: var(--model);
+.turn-name {
+  font-weight: 600;
+  font-size: 0.9375rem;
 }
 
-.ev-ms {
-  grid-row: 1;
-  grid-column: 2;
+.turn-meta {
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 0.8125rem;
-  color: #b8b8cc;
+  font-size: 0.75rem;
+  color: #9a9aae;
   font-variant-numeric: tabular-nums;
 }
 
-.ev-detail {
-  grid-column: 1 / -1;
+.turn-detail {
+  margin: 0;
   font-size: 0.9375rem;
-  line-height: 1.4;
+  line-height: 1.45;
+  color: #dcdce8;
 }
 
-.ev-clipstral { --model: #55b3fb; }
-.ev-mistral-large-4 { --model: #ff8204; }
-.ev-voxtral { --model: #ff92dc; }
-.ev-system { --model: #b8b8cc; }
+/* The model's thinking, folded like in a chat app. */
+.think summary {
+  cursor: pointer;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8125rem;
+  color: #9a9aae;
+  border-radius: 6px;
+}
+
+.think summary::-webkit-details-marker {
+  display: none;
+}
+
+.think summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 160ms ease;
+}
+
+.think[open] summary::after {
+  transform: rotate(45deg);
+}
+
+.think summary:hover {
+  color: var(--cream);
+}
+
+.think p {
+  margin: 0.5rem 0 0.25rem;
+  padding-left: 0.85rem;
+  border-left: 1px solid var(--night-3);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: #9a9aae;
+  white-space: pre-wrap;
+}
+
+.turn-photos {
+  list-style: none;
+  margin: 0.15rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.35rem;
+}
+
+.turn-photos img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--night-2);
+}
+
+.turn-out {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: var(--night-2);
+  border-left: 2px solid var(--model);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.turn-link {
+  justify-self: start;
+  font-size: 0.875rem;
+  color: var(--cream);
+}
+
+/* What Le Chonk said: a quote in plain text, not a data readout. */
+.turn-out.said {
+  font-family: var(--font-text), system-ui, sans-serif;
+  font-size: 0.9375rem;
+}
 
 /* ---------- Small screens ---------- */
 
@@ -798,8 +953,7 @@ input {
   .ask input {
     flex-basis: 100%;
   }
-  .ask .primary,
-  .ask .mic {
+  .ask .primary {
     flex: 1;
   }
   .hints ul {
@@ -819,7 +973,8 @@ input {
   .thermo-now,
   .thermo-best,
   .drawer,
-  .scrim {
+  .scrim,
+  .think summary::after {
     transition: none;
   }
   .mosaic .layer.fresh {

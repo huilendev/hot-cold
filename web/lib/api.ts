@@ -23,25 +23,6 @@ const realApi: Api = {
   async giveUp(round_id) {
     await json("/api/give-up", { method: "POST", body: JSON.stringify({ round_id }) });
   },
-  async voice(text: string, lang: Lang) {
-    const res = await fetch(`${BASE}/api/voice`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, lang }),
-    });
-    if (!res.ok || res.status === 204) return null;
-    let events: GameEvent[] = [];
-    try {
-      events = JSON.parse(res.headers.get("X-Events") || "[]");
-    } catch {}
-    return { audio: await res.blob(), events };
-  },
-  transcribe(audio, lang) {
-    const form = new FormData();
-    form.append("audio", audio, "guess.wav");
-    form.append("lang", lang);
-    return json("/api/transcribe", { method: "POST", body: form });
-  },
 };
 
 // No NEXT_PUBLIC_API_URL → test mode with simulated answers.

@@ -1,9 +1,7 @@
-"""Calls to the Mistral API: Mistral Large 4 (Le Chonk) and Voxtral 3 (listening).
+"""Calls to the Mistral API: Mistral Large 4 (Le Chonk, hints, picking and judging answers).
 
 Plain HTTP with httpx so every request is visible here. Docs:
 - chat:        POST /v1/chat/completions
-- transcribe:  POST /v1/audio/transcriptions   (form: model, file)
-- speech:      POST /v1/audio/speech            (json: model, input, voice_id, response_format) → {"audio_data": base64}
 """
 from __future__ import annotations
 
@@ -15,7 +13,7 @@ from pathlib import Path
 
 import httpx
 
-from config import CHAT_MODEL, MISTRAL_API_KEY, MISTRAL_BASE, STT_MODEL, TTS_FORMAT, TTS_MODEL, VOICES
+from config import CHAT_MODEL, MISTRAL_API_KEY, MISTRAL_BASE
 
 client = httpx.Client(base_url=MISTRAL_BASE, headers={"Authorization": f"Bearer {MISTRAL_API_KEY}"}, timeout=20)
 chat_model = CHAT_MODEL
@@ -52,8 +50,17 @@ def pick_chat_model() -> str:
     return chat_model
 
 
-def image_data_url(path: Path) -> str:
-    return "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode()
+def image_data_url(path: Path, max_side: int = 384) -> str:
+    """Small JPEG as a data URL: enough for Le Chonk to see the photo, and much faster to answer."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    img = Image.open(path).convert("RGB")
+    img.thumbnail((max_side, max_side))
+    buf = BytesIO()
+    img.save(buf, "JPEG", quality=80)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
 def _parse_line(text: str) -> dict:
@@ -69,8 +76,14 @@ def _parse_line(text: str) -> dict:
         return {"line": text.strip().strip('"')}
 
 
-def chat_json(system: str, user: str, image: Path | None = None, timeout: float = 15) -> tuple[dict, int]:
-    """Mistral Large 4 with JSON output. With an image, the model also sees the photo."""
+def chat_json(system: str, user: str, image: Path | None = None, timeout: float = 45) -> tuple[dict, int]:
+    out, ms, _ = chat_json_full(system, user, image, timeout)
+    return out, ms
+
+
+def chat_json_full(system: str, user: str, image: Path | None = None, timeout: float = 45) -> tuple[dict, int, str]:
+    """Mistral Large 4 with JSON output → (answer, ms, what the model thought before answering).
+    With an image, the model also sees the photo."""
     content: list[dict] | str = user
     if image:
         content = [{"type": "text", "text": user}, {"type": "image_url", "image_url": image_data_url(image)}]
@@ -79,41 +92,49 @@ def chat_json(system: str, user: str, image: Path | None = None, timeout: float 
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
         "response_format": {"type": "json_object"},
         "temperature": 0.8,
-        "max_tokens": 1200,  # room for the model's reasoning before the line
+        "max_tokens": 3000,  # room for the model's reasoning before the line
+        "reasoning_effort": "low",  # short lines don't need long thinking; dropped if the API rejects it
     }
     t0 = time.perf_counter()
     try:
         r = client.post("/chat/completions", json=body, timeout=timeout)
-        if r.status_code in (400, 422):  # some models reject JSON mode: retry without it
-            print(f"[mistral] JSON mode rejected ({r.text[:200]}); retrying without it")
-            body.pop("response_format")
+        if r.status_code in (400, 422):  # an option the model doesn't support: retry without the extras
+            print(f"[mistral] request rejected ({r.text[:200]}); retrying without JSON mode and reasoning_effort")
+            body.pop("response_format", None)
+            body.pop("reasoning_effort", None)
             r = client.post("/chat/completions", json=body, timeout=timeout)
         r.raise_for_status()
     except Exception as error:
         raise RuntimeError(_explain(error)) from error
-    text = r.json()["choices"][0]["message"]["content"]
-    if isinstance(text, list):  # reasoning models answer in chunks: skip the "thinking" ones, keep the text
-        text = "".join(c.get("text", "") for c in text if isinstance(c, dict) and c.get("type", "text") == "text")
-    return _parse_line(text), _ms(t0)
+    text, thinking = _split(r.json())
+    if not text.strip():  # all the tokens went to thinking: ask once more, with more room and default reasoning
+        print(f"[mistral] empty answer (finish_reason={r.json()['choices'][0].get('finish_reason')}); retrying once")
+        body.pop("reasoning_effort", None)
+        body["max_tokens"] = 6000
+        try:
+            r = client.post("/chat/completions", json=body, timeout=timeout)
+            r.raise_for_status()
+        except Exception as error:
+            raise RuntimeError(_explain(error)) from error
+        text, thinking = _split(r.json())
+    return _parse_line(text), _ms(t0), thinking.strip()
 
 
-def transcribe(audio: bytes, filename: str) -> tuple[str, int]:
-    t0 = time.perf_counter()
-    r = client.post("/audio/transcriptions", data={"model": STT_MODEL}, files={"file": (filename, audio)}, timeout=20)
-    if r.status_code >= 400:
-        raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
-    return r.json().get("text", "").strip(), _ms(t0)
+def _flatten(part) -> str:
+    if isinstance(part, str):
+        return part
+    if isinstance(part, list):
+        return "".join(_flatten(p) for p in part)
+    if isinstance(part, dict):
+        return _flatten(part.get("text") or part.get("thinking") or "")
+    return ""
 
 
-def speak(text: str, lang: str) -> tuple[bytes, str, int]:
-    """Not used by the game right now (Le Chonk doesn't talk). Kept for later."""
-    t0 = time.perf_counter()
-    r = client.post(
-        "/audio/speech",
-        json={"model": TTS_MODEL, "input": text, "voice_id": VOICES.get(lang, VOICES["en"]), "response_format": TTS_FORMAT},
-        timeout=20,
-    )
-    r.raise_for_status()
-    audio = base64.b64decode(r.json()["audio_data"])
-    mime = {"mp3": "audio/mpeg", "wav": "audio/wav", "opus": "audio/ogg", "flac": "audio/flac"}.get(TTS_FORMAT, "audio/mpeg")
-    return audio, mime, _ms(t0)
+def _split(data: dict) -> tuple[str, str]:
+    """Reasoning models answer in chunks: "thinking" ones (shown in the How it works panel) and the text."""
+    content = data["choices"][0]["message"]["content"] or ""
+    if isinstance(content, str):
+        return content, ""
+    text = "".join(_flatten(c) for c in content if isinstance(c, dict) and c.get("type", "text") == "text")
+    thinking = "".join(_flatten(c.get("thinking")) for c in content if isinstance(c, dict) and c.get("type") == "thinking")
+    return text, thinking

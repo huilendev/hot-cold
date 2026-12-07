@@ -12,3 +12,6 @@ __pycache__/
 # local image bank (Unsplash Lite: internal use only, never push)
 backend/data/
 backend/bank/
+
+# Screenshots for Figma (built from the internal Unsplash bank)
+figma-screens/

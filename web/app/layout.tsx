@@ -7,7 +7,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Hot / Cold · Mistral",
-  description: "One photo is hidden among thousands. Describe it until you find it. Built with Clipstral, Mistral Large 4 and Voxtral.",
+  description: "One photo is hidden among thousands. Describe it until you find it. Built with Clipstral and Mistral Large 4.",
 };
 
 export const viewport: Viewport = { themeColor: "#171722" };

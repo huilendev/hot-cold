@@ -1,6 +1,6 @@
 // Mirrors docs/API.md. Change that file first if this has to change.
 
-export type Lang = "en" | "es";
+export type Lang = "en" | "fr";
 
 export type Label = "found" | "burning" | "hot" | "warm" | "cold" | "freezing";
 
@@ -16,13 +16,17 @@ export type Image = {
 
 export type Mosaic = { cols: number; rows: number; colors: string[] };
 
-export type ModelName = "clipstral" | "mistral-large-4" | "voxtral" | "system";
+export type ModelName = "clipstral" | "mistral-large-4" | "system";
 
 export type GameEvent = {
   model: ModelName;
   step: string;
-  detail: string;
+  detail: string; // what the model did, in plain words
   ms: number;
+  thinking?: string; // Mistral Large 4's reasoning (answer blacked out while the round is on)
+  output?: string; // what came out: Le Chonk's line, a decision, a transcript, a rank
+  images?: Image[]; // Clipstral's closest photos
+  link?: { url: string; text: string }; // e.g. the photo's author, shown at the end
 };
 
 export type RoundResponse = {
@@ -58,12 +62,12 @@ export type RevealResponse = {
   target: Image;
   guesses: { text: string; rank: number; label: Label; kind?: "text" | "photo"; thumb?: string }[];
   won: boolean;
+  answer?: string;
   hints_used?: number;
   share: string;
   events: GameEvent[];
 };
 
-export type TranscribeResponse = { text: string; events: GameEvent[] };
 
 export type Health = { ready: boolean; status: string; progress: number; total: number; win_rank?: number };
 
@@ -75,6 +79,4 @@ export interface Api {
   chonk(roundId: string, moment: ChonkMoment): Promise<ChonkResponse>;
   reveal(roundId: string): Promise<RevealResponse>;
   giveUp(roundId: string): Promise<void>;
-  voice(text: string, lang: Lang): Promise<{ audio: Blob; events: GameEvent[] } | null>;
-  transcribe(audio: Blob, lang: Lang): Promise<TranscribeResponse>;
 }

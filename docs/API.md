@@ -12,14 +12,17 @@ The contract between the web UI (`web/`, built with Claude, deployed on Vercel f
 - One hidden target image in a bank of `total` images.
 - The player has `max_guesses` guesses (default 8). Each guess is a phrase in any language.
 - A guess is scored by the **rank** of the target among all bank images for that phrase (1 = best).
-- The player wins when a guess puts the target in the top `win_rank` (3). The round ends on a win or when guesses run out.
+- The player wins when a guess puts the target in the top `win_rank` (8). The round ends on a win or when guesses run out.
+- Hidden photos are chosen so a simple answer finds them: Mistral Large 4 keeps photos with one clear everyday subject and writes a 1–3 word answer in English and French ("bouquet de fleurs"); Clipstral must rank the photo in the top 4 for that answer. `targets.json` is `{"version": 3, "en": [ids], "fr": [ids]}`; a language missing from an older bank uses the English list, and Le Chonk writes its French names when the round starts.
+- You win by naming the thing, not by rank: the guess must contain one of the names Mistral Large 4 listed for the photo at round start, or, if the photo is in the top 40, Mistral Large 4 must judge it the same thing. Rank only sets the temperature.
+- The mosaic sharpens with the best guess and with every guess: `cols = max(by_label, 10 + 6 × guesses)`, up to 64.
 - Heat goes from 0 (freezing) to 1 (found): `heat = 1 - ln(rank) / ln(total)`, rounded to 3 decimals.
 - Labels by heat, so they mean the same whatever the bank size (tunable in the backend config):
 
 | Heat | `label` | With 5,000 photos |
 | --- | --- | --- |
-| top 3 | `found` | #1–3 |
-| 0.75 or more | `burning` | #2–8 |
+| top 8 | `found` | #1–8 |
+| 0.75 or more | `burning` | #9 |
 | 0.5 to 0.75 | `hot` | #9–70 |
 | 0.25 to 0.5 | `warm` | #71–594 |
 | 0.1 to 0.25 | `cold` | #595–2,140 |
@@ -39,9 +42,12 @@ type Image = {
 };
 
 type Event = {
-  model: "clipstral" | "mistral-large-4" | "voxtral" | "system";
-  step: string;        // machine name, e.g. "embed_text", "search", "write_line", "tts", "transcribe"
-  detail: string;      // one plain-English sentence for the side panel
+  model: "clipstral" | "mistral-large-4" | "system";
+  step: string;        // machine name, e.g. "embed_text", "search", "write_line", "judge", "pixelate"
+  detail: string;      // one sentence for the How it works panel, in the round's language
+  thinking?: string;   // Mistral Large 4's reasoning; the answer is blacked out (▇▇▇) until the round ends
+  output?: string;     // what came out: Le Chonk's line, a decision, a transcript, a rank
+  images?: Image[];    // Clipstral's closest photos
   ms: number;          // how long the step took
 };
 
@@ -74,7 +80,7 @@ Answers right away, even while the backend is still loading Clipstral or buildin
 Game routes return `503` until `ready` is true; the UI shows `status` and `progress` meanwhile.
 
 ```json
-{ "ok": true, "ready": true, "status": "Ready", "progress": 1.0, "total": 2400, "targets": 300, "win_rank": 3,
+{ "ok": true, "ready": true, "status": "Ready", "progress": 1.0, "total": 2400, "targets": {"en": 300, "fr": 300}, "win_rank": 8,
   "model": "mistral-multimodal-embed", "device": "cpu", "api_key": true }
 ```
 
@@ -89,9 +95,9 @@ Starts a round. The target is chosen by the backend and never sent before the ro
 
 Request:
 ```json
-{ "lang": "es", "mode": "random" }
+{ "lang": "fr", "mode": "random" }
 ```
-`lang`: `"es"` or `"en"` (language of Le Chonk's lines). `mode`: `"random"` for now; `"daily"` later.
+`lang`: `"en"` or `"fr"` (language of Le Chonk's lines and of the panel texts). `mode`: `"random"` for now; `"daily"` later.
 
 Response:
 ```json
@@ -177,6 +183,7 @@ Only after the round is over (`409` otherwise).
   "target": Image,
   "guesses": [{ "text": "una playa", "rank": 1240, "label": "cold" }],
   "won": true,
+  "answer": "ramo de flores",
   "share": "Hot / Cold · 4/8\n🟦🟨🟧🟥",
   "events": []
 }
@@ -184,19 +191,3 @@ Only after the round is over (`409` otherwise).
 
 Share squares by label: `freezing`/`cold` = 🟦, `warm` = 🟨, `hot` = 🟧, `burning` = 🟥, `found` = 🟩.
 
-## `POST /api/voice`
-
-Le Chonk's voice (Voxtral TTS). Returns audio, not JSON.
-
-Request: `{ "text": "…", "lang": "es" }` · Response: `audio/mpeg` body, plus header `X-Events` with the events array as JSON.
-
-## `POST /api/transcribe`
-
-Voice guesses (Voxtral transcription). The UI records up to 8 seconds.
-
-Request: `multipart/form-data` with field `audio` (webm/opus or wav) and field `lang`.
-
-Response:
-```json
-{ "text": "una playa al atardecer", "events": [{ "model": "voxtral", "step": "transcribe", "detail": "Voxtral transcribed 3.2 s of audio", "ms": 640 }] }
-```

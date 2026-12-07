@@ -19,7 +19,6 @@ Desde mediados de 2026, crear una Space que corre código (Docker o Gradio) requ
 | Clipstral | 0: corre adentro de la Space | — |
 | Mistral Large 4 (Le Chonk) | 0,70 USD por millón de tokens de entrada, 2,10 USD por millón de salida. Estimado (sin medir): ~0,003 USD por comentario, ~0,03 USD por partida, ~30 USD cada 1.000 partidas | Dueño de la `MISTRAL_API_KEY` |
 | Armar el banco (una sola vez) | ~3 a 4 USD de Mistral Large 4 | Dueño de la `MISTRAL_API_KEY` |
-| Voxtral (transcribir la voz) | 0,0035 USD por minuto | Dueño de la `MISTRAL_API_KEY` |
 
 - Lo único que crece con el uso es la API de Mistral. Para la review interna son centavos; si se publica y se viraliza, la key tiene que ser de Mistral.
 - Ponerle un límite de gasto a la key en console.mistral.ai (facturación).

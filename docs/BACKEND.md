@@ -1,3 +1,5 @@
+> Voice (Voxtral) was removed from the game in Dec 2026; the Voxtral notes below are kept only as history.
+
 # Hot / Cold — backend spec
 
 The backend is built with Mistral Vibe and uses only Mistral models. It serves the contract in `docs/API.md`. Read that file first; this one says how to build it.

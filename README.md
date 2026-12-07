@@ -1,7 +1,7 @@
 # Hot / Cold
 
 A web game for Mistral's Hugging Face Spaces: one photo is hidden among thousands and you describe it until you find it.
-Clipstral (Mistral Multimodal Embed) ranks every photo for each description, Le Chonk (Mistral Large 4) reacts and gives hints, and Voxtral listens if you speak.
+Clipstral (Mistral Multimodal Embed) ranks every photo for each description, and Le Chonk (Mistral Large 4) gives the hints and decides if your answer names the photo.
 
 - Live: https://hot-cold-mu.vercel.app
 - Backend (Hugging Face Space): https://huggingface.co/spaces/HuilenVilches/hot-cold
@@ -11,7 +11,7 @@ Clipstral (Mistral Multimodal Embed) ranks every photo for each description, Le 
 | Folder | What | Deployed to |
 | --- | --- | --- |
 | `web/` | The game UI (Next.js) | Vercel |
-| `backend/` | API: Clipstral, ranking, Le Chonk, voice (FastAPI) | Hugging Face Space (Docker) |
+| `backend/` | API: Clipstral, ranking, Le Chonk (FastAPI) | Hugging Face Space (Docker) |
 | `docs/API.md` | The contract between `web/` and `backend/`. Change it first. | — |
 | `docs/DEPLOY.md` | How to publish, and what it costs | — |
 

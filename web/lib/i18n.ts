@@ -11,15 +11,12 @@ type Strings = {
   placeholder: string;
   guess: string;
   guessing: string;
-  speak: string;
-  stop: string;
-  listening: string;
-  transcribing: string;
   hint: (left: number) => string;
   hintsTitle: string;
   giveUp: string;
   tryThese: string;
   suggestions: string[];
+  answerWas: (answer: string) => string;
   rankSentence: (rank: string, total: string) => string;
   firstGuess: string;
   warmer: string;
@@ -50,16 +47,22 @@ type Strings = {
   playAgain: string;
   photoBy: (name: string) => string;
   mockNote: string;
-  micBlocked: string;
-  voiceFailed: string;
   error: string;
   lang: string;
+  you: string;
+  turnRound: string;
+  turnHint: (n: number) => string;
+  turnGiveUp: string;
+  thoughtFor: (s: string) => string;
+  closest: string;
+  gameName: string;
+  noModel: string;
 };
 
 const en: Strings = {
   title: "Hot / Cold",
-  pitch: "One photo is hidden among thousands. Describe it until you find it.",
-  rules: "Describe the hidden photo in your own words. The closer you get, the sharper it looks. You win when your description puts it in the top 3.",
+  pitch: "Find the hidden photo.",
+  rules: "Describe the hidden photo in your own words. The closer you get, the sharper it looks. You don't need to be precise: name the main thing in a few words and you win.",
   preparing: (s, p) => `The game is getting ready (${p}%): ${s}.`,
   failed: "The game server couldn't start. Try again in a few minutes.",
   start: "Start",
@@ -67,23 +70,20 @@ const en: Strings = {
   placeholder: "Describe the hidden photo",
   guess: "Guess",
   guessing: "Searching…",
-  speak: "Speak",
-  stop: "Done",
-  listening: "Listening… press Done when you finish",
-  transcribing: "Voxtral is listening back…",
   hint: (n) => `Ask Le Chonk for a hint (${n} left)`,
   hintsTitle: "Le Chonk's hints",
   giveUp: "Give up",
-  tryThese: "Not sure where to start? Try:",
-  suggestions: ["something outdoors", "there's a person", "it's night"],
-  rankSentence: (r, t) => `Your description put it at #${r} of ${t}.`,
+  tryThese: "Start broad. Is it…",
+  suggestions: ["an animal", "food", "a plant", "an object", "a vehicle", "a place"],
+  answerWas: (a) => `It was: ${a}.`,
+  rankSentence: (r, t) => `Your description put it at #${r} of ${t}. To win, say what it is.`,
   firstGuess: "",
   warmer: "Warmer than before.",
   colder: "Colder than before.",
   same: "Same as before.",
   guessesLeft: (n) => (n === 1 ? "1 guess left" : `${n} guesses left`),
   mosaicLabel: "The hidden photo, pixelated",
-  mosaicNote: "Gets sharper as you get closer.",
+  mosaicNote: "Guess what's in the photo: naming the main thing in 1 to 3 words is enough. It gets sharper with every guess.",
   yourPhraseFound: "What your description found",
   hintsNote: "These photos match your words best. The hidden one isn't among them.",
   pickPhoto: "If one looks like the hidden photo, tap it: Clipstral will search with that photo instead of words. It counts as a guess.",
@@ -104,11 +104,10 @@ const en: Strings = {
   howItWorks: "How it works",
   close: "Close",
   howIntro: [
-    "Before you arrived, Clipstral turned every photo into 1,024 numbers. Photos that look alike got similar numbers.",
-    "When you guess, Clipstral turns your words into the same kind of numbers and lines up every photo by how close it is. Your score is where the hidden photo lands.",
-    "Le Chonk (Mistral Large 4) reads your guesses and talks back, and looks at the photo when you ask for a hint. Voxtral listens when you speak.",
+    "Every turn of the game, step by step: what each model got, what it thought and what came out.",
+    "While you play, Mistral Large 4's thinking is shown with the answer blacked out.",
   ],
-  noEvents: "Make a guess and every step shows up here.",
+  noEvents: "Start a round and every step shows up here.",
   revealWon: (n) => (n === 1 ? "Found in 1 guess." : `Found in ${n} guesses.`),
   revealLost: "Out of guesses. This was the photo.",
   revealGaveUp: "This was the photo.",
@@ -117,81 +116,89 @@ const en: Strings = {
   playAgain: "Play again",
   photoBy: (name) => `Photo: ${name}`,
   mockNote: "Test mode: no backend connected, answers are simulated.",
-  micBlocked: "Microphone access is blocked. Type your guess instead.",
-  voiceFailed: "Voxtral couldn't hear that. Try again or type it.",
   error: "The game server didn't answer. Try again in a moment.",
-  lang: "Español",
+  lang: "Français",
+  you: "You",
+  turnRound: "New round",
+  turnHint: (n) => `Hint ${n}, please`,
+  turnGiveUp: "I give up",
+  thoughtFor: (s) => `Thought for ${s}`,
+  closest: "Closest photos",
+  gameName: "Game",
+  noModel: "no model",
 };
 
-const es: Strings = {
+const fr: Strings = {
   title: "Hot / Cold",
-  pitch: "Hay una foto escondida entre miles. Describila hasta encontrarla.",
-  rules: "Describí la foto escondida con tus palabras. Cuanto más cerca estés, más nítida se ve. Ganás cuando tu descripción la deja entre las 3 primeras.",
-  preparing: (s, p) => `El juego se está preparando (${p}%): ${s}.`,
-  failed: "El servidor del juego no pudo arrancar. Probá de nuevo en unos minutos.",
-  start: "Empezar",
-  starting: "Escondiendo una foto…",
-  placeholder: "Describí la foto escondida",
-  guess: "Probar",
-  guessing: "Buscando…",
-  speak: "Hablar",
-  stop: "Listo",
-  listening: "Te escucho… tocá Listo cuando termines",
-  transcribing: "Voxtral está transcribiendo…",
-  hint: (n) => `Pedirle una pista a Le Chonk (quedan ${n})`,
-  hintsTitle: "Pistas de Le Chonk",
-  giveUp: "Me rindo",
-  tryThese: "¿No sabés por dónde empezar? Probá:",
-  suggestions: ["algo al aire libre", "hay una persona", "es de noche"],
-  rankSentence: (r, t) => `Tu descripción la dejó en el puesto ${r} de ${t}.`,
+  pitch: "Trouve la photo cachée.",
+  rules: "Décris la photo cachée avec tes mots. Plus tu t'approches, plus elle devient nette. Pas besoin d'être précis : nomme l'essentiel en quelques mots et tu gagnes.",
+  preparing: (s, p) => `Le jeu se prépare (${p} %) : ${s}.`,
+  failed: "Le serveur du jeu n'a pas pu démarrer. Réessaie dans quelques minutes.",
+  start: "Commencer",
+  starting: "Je cache une photo…",
+  placeholder: "Décris la photo cachée",
+  guess: "Essayer",
+  guessing: "Recherche…",
+  hint: (n) => `Demander un indice à Le Chonk (encore ${n})`,
+  hintsTitle: "Les indices de Le Chonk",
+  giveUp: "J'abandonne",
+  tryThese: "Commence large. C'est…",
+  suggestions: ["un animal", "de la nourriture", "une plante", "un objet", "un véhicule", "un lieu"],
+  answerWas: (a) => `C'était : ${a}.`,
+  rankSentence: (r, t) => `Ta description l'a placée n° ${r} sur ${t}. Pour gagner, dis ce que c'est.`,
   firstGuess: "",
-  warmer: "Más caliente que antes.",
-  colder: "Más frío que antes.",
-  same: "Igual que antes.",
-  guessesLeft: (n) => (n === 1 ? "Te queda 1 intento" : `Te quedan ${n} intentos`),
-  mosaicLabel: "La foto escondida, pixelada",
-  mosaicNote: "Se ve más nítida a medida que te acercás.",
-  yourPhraseFound: "Lo que encontró tu descripción",
-  hintsNote: "Estas son las fotos que más se parecen a lo que dijiste. La escondida no está entre ellas.",
-  pickPhoto: "Si alguna se parece a la escondida, tocala: Clipstral va a buscar con esa foto en lugar de palabras. Cuenta como intento.",
-  photoGuess: "Se parece a esta foto",
-  dupe: "Eso ya lo probaste. Cambiá al menos una palabra.",
-  best: (r) => `Tu mejor: puesto ${r}.`,
-  thinking: "Le Chonk está pensando…",
-  yourGuesses: "Tus intentos",
+  warmer: "Plus chaud qu'avant.",
+  colder: "Plus froid qu'avant.",
+  same: "Pareil qu'avant.",
+  guessesLeft: (n) => (n === 1 ? "Il te reste 1 essai" : `Il te reste ${n} essais`),
+  mosaicLabel: "La photo cachée, pixelisée",
+  mosaicNote: "Devine ce qu'il y a sur la photo : nommer l'essentiel en 1 à 3 mots suffit. Elle devient plus nette à chaque essai.",
+  yourPhraseFound: "Ce que ta description a trouvé",
+  hintsNote: "Ce sont les photos les plus proches de tes mots. La photo cachée n'en fait pas partie.",
+  pickPhoto: "Si l'une ressemble à la photo cachée, touche-la : Clipstral cherchera avec cette photo au lieu des mots. Ça compte comme un essai.",
+  photoGuess: "Ressemble à cette photo",
+  dupe: "Tu as déjà essayé ça. Change au moins un mot.",
+  best: (r) => `Ton meilleur : n° ${r}.`,
+  thinking: "Le Chonk réfléchit…",
+  yourGuesses: "Tes essais",
   labels: {
-    found: "La encontraste",
-    burning: "Te quemás",
-    hot: "Caliente",
-    warm: "Tibio",
-    cold: "Frío",
-    freezing: "Helado",
+    found: "Trouvé",
+    burning: "Brûlant",
+    hot: "Chaud",
+    warm: "Tiède",
+    cold: "Froid",
+    freezing: "Glacial",
   },
-  thermo: "Qué tan cerca estás",
-  howItWorks: "Cómo funciona",
-  close: "Cerrar",
+  thermo: "À quel point tu es proche",
+  howItWorks: "Comment ça marche",
+  close: "Fermer",
   howIntro: [
-    "Antes de que llegaras, Clipstral convirtió cada foto en 1.024 números. Las fotos parecidas quedaron con números parecidos.",
-    "Cuando probás una frase, Clipstral la convierte en el mismo tipo de números y ordena todas las fotos según qué tan cerca están. Tu puntaje es el puesto de la foto escondida.",
-    "Le Chonk (Mistral Large 4) lee tus intentos y te contesta, y mira la foto cuando le pedís una pista. Voxtral te escucha cuando hablás.",
+    "Chaque tour de la partie, étape par étape : ce que chaque modèle a reçu, ce qu'il a pensé et ce qu'il a répondu.",
+    "Pendant la partie, la réflexion de Mistral Large 4 s'affiche avec la réponse masquée.",
   ],
-  noEvents: "Probá una frase y acá aparece cada paso.",
-  revealWon: (n) => (n === 1 ? "La encontraste en 1 intento." : `La encontraste en ${n} intentos.`),
-  revealLost: "Se terminaron los intentos. Esta era la foto.",
-  revealGaveUp: "Esta era la foto.",
-  copyResult: "Copiar resultado",
-  copied: "Copiado",
-  playAgain: "Jugar otra vez",
-  photoBy: (name) => `Foto: ${name}`,
-  mockNote: "Modo de prueba: no hay backend conectado, las respuestas son simuladas.",
-  micBlocked: "El micrófono está bloqueado. Escribí tu intento.",
-  voiceFailed: "Voxtral no te entendió. Probá de nuevo o escribilo.",
-  error: "El servidor del juego no respondió. Probá de nuevo en un momento.",
+  noEvents: "Lance une partie et chaque étape apparaîtra ici.",
+  revealWon: (n) => (n === 1 ? "Trouvé en 1 essai." : `Trouvé en ${n} essais.`),
+  revealLost: "Plus d'essais. Voici la photo.",
+  revealGaveUp: "Voici la photo.",
+  copyResult: "Copier le résultat",
+  copied: "Copié",
+  playAgain: "Rejouer",
+  photoBy: (name) => `Photo : ${name}`,
+  mockNote: "Mode test : aucun serveur connecté, les réponses sont simulées.",
+  error: "Le serveur du jeu n'a pas répondu. Réessaie dans un instant.",
   lang: "English",
+  you: "Toi",
+  turnRound: "Nouvelle partie",
+  turnHint: (n) => `Un indice, s'il te plaît (${n})`,
+  turnGiveUp: "J'abandonne",
+  thoughtFor: (s) => `A réfléchi ${s}`,
+  closest: "Photos les plus proches",
+  gameName: "Jeu",
+  noModel: "sans modèle",
 };
 
-export const STRINGS: Record<Lang, Strings> = { en, es };
+export const STRINGS: Record<Lang, Strings> = { en, fr };
 
 export function formatNumber(n: number, lang: Lang) {
-  return n.toLocaleString(lang === "es" ? "es-AR" : "en-US");
+  return n.toLocaleString(lang === "fr" ? "fr-FR" : "en-US");
 }

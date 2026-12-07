@@ -2,7 +2,7 @@
 
     uv run server.py      → http://localhost:8000 (Mac)  ·  port 7860 on a Hugging Face Space
 
-Clipstral runs in this process. Mistral Large 4 (Le Chonk) and Voxtral go through the Mistral API.
+Clipstral runs in this process. Mistral Large 4 (Le Chonk) goes through the Mistral API.
 On first boot in the cloud it builds the image bank from Open Images and saves it to a Hugging Face
 dataset; later boots download it. The server answers /api/health right away and the game routes
 return 503 with the build status until the bank is ready.
@@ -14,12 +14,13 @@ import random
 import re
 import threading
 import time
+import unicodedata
 import uuid
 from dataclasses import dataclass, field
 
 import numpy as np
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from PIL import Image
@@ -27,8 +28,9 @@ from pydantic import BaseModel
 
 import bank_store
 import mistral
+import targets as hidden
 from config import (ALLOWED_ORIGINS, BANK, HERE, IMAGES, LABELS, MAX_GUESSES, MAX_HINTS, MISTRAL_API_KEY,
-                    MOSAIC_COLS, PORT, ROUND_TTL_S, WIN_RANK)
+                    MOSAIC_COLS, MOSAIC_MAX, MOSAIC_STEP, PORT, ROUND_TTL_S, WIN_RANK)
 
 # ---------- Startup: model and bank load in the background ----------
 
@@ -36,7 +38,7 @@ STATE = {"ready": False, "status": "Starting", "progress": 0.0}
 META: list[dict] = []
 VECS = np.zeros((0, 1024), dtype=np.float32)
 INDEX: dict[str, int] = {}
-TARGETS: list[int] = []
+TARGETS: dict[str, list[int]] = {"en": [], "fr": []}  # per language: photos whose short answer finds them
 TOTAL = 0
 clip = None
 clip_lock = threading.Lock()
@@ -59,17 +61,72 @@ def findable_from_descriptions(max_candidates: int = 400) -> list[int]:
     return keep or list(range(TOTAL))
 
 
+def targets_version() -> int:
+    path = BANK / "targets.json"
+    if not path.exists():
+        return 0
+    data = json.loads(path.read_text())
+    return data.get("version", 0) if isinstance(data, dict) else 1
+
+
+def is_unsplash() -> bool:
+    """The local Unsplash bank is for internal testing only: it is never uploaded anywhere."""
+    return any("unsplash" in str(m.get("base", "")) for m in META[:20])
+
+
 def load_bank() -> None:
     global META, VECS, INDEX, TARGETS, TOTAL
     META = json.loads((BANK / "meta.json").read_text())
     VECS = np.load(BANK / "vectors.f16.npy").astype(np.float32)
     INDEX = {m["id"]: i for i, m in enumerate(META)}
     TOTAL = len(META)
-    if (BANK / "targets.json").exists():
-        TARGETS = [INDEX[i] for i in json.loads((BANK / "targets.json").read_text()) if i in INDEX]
+    data = json.loads((BANK / "targets.json").read_text()) if (BANK / "targets.json").exists() else None
+    if isinstance(data, dict):  # a language without its own list (French on older banks) uses the English one
+        TARGETS = {lang: [INDEX[i] for i in (data.get(lang) or data.get("en", [])) if i in INDEX] for lang in LANGS}
+    elif isinstance(data, list):  # older banks: one list for every language
+        TARGETS = {lang: [INDEX[i] for i in data if i in INDEX] for lang in LANGS}
     else:
-        TARGETS = findable_from_descriptions()
-    print(f"[bank] {TOTAL} photos, {len(TARGETS)} can be the hidden one")
+        found = findable_from_descriptions()
+        TARGETS = {lang: list(found) for lang in LANGS}
+    print(f"[bank] {TOTAL} photos; can be the hidden one: {len(TARGETS['en'])} in English, {len(TARGETS['fr'])} in French")
+
+
+def choose_targets() -> None:
+    """Le Chonk picks hidden photos with a simple answer. The game opens once a few are ready; the rest keep coming."""
+    first = threading.Event()
+    live: dict[str, list[int]] = {lang: [] for lang in hidden.LANGS}
+
+    def found(lang: str, i: int) -> None:
+        live[lang].append(i)
+        if min(len(v) for v in live.values()) >= 12 and not first.is_set():
+            TARGETS.update(live)  # same lists: they keep growing while people play
+            for lang in LANGS:
+                if lang not in live:
+                    TARGETS[lang] = live["en"]
+            first.set()
+
+    def work() -> None:
+        try:
+            note = (lambda m: m.get("description", "")) if is_unsplash() else (lambda m: ", ".join(m.get("labels", [])))
+            result = hidden.choose(clip, META, VECS, progress, on_found=found, note=note)
+            if min(len(result[lang]) for lang in hidden.LANGS) >= 12:
+                (BANK / "meta.json").write_text(json.dumps(META, ensure_ascii=False))
+                (BANK / "targets.json").write_text(json.dumps(result))
+                if not is_unsplash():
+                    bank_store.push()
+                TARGETS.update({lang: [INDEX[i] for i in (result.get(lang) or result["en"])] for lang in LANGS})
+                print("[targets] saved: next starts skip this step")
+            else:
+                print("[targets] too few hidden photos found; keeping the previous ones")
+        except Exception as error:  # noqa: BLE001
+            print(f"[targets] failed: {error}")
+        finally:
+            first.set()
+            STATE["status"] = "Ready"
+
+    progress("Choosing hidden photos with a simple answer (only the first time)", 0.8)
+    threading.Thread(target=work, daemon=True).start()
+    first.wait()
 
 
 def startup() -> None:
@@ -93,7 +150,9 @@ def startup() -> None:
             progress("Saving the bank to Hugging Face", 0.995)
             bank_store.push()
         load_bank()
-        STATE.update(ready=True, status="Ready", progress=1.0)
+        if targets_version() < hidden.VERSION and MISTRAL_API_KEY:
+            choose_targets()  # reuses the photos and vectors already on disk
+        STATE.update(ready=True, status=STATE["status"] if STATE["status"].startswith("Choosing") else "Ready", progress=1.0)
     except Exception as error:  # noqa: BLE001
         STATE.update(status=f"Failed: {error}")
         print(f"[startup] failed: {error}")
@@ -108,8 +167,23 @@ def require_ready() -> None:
 # ---------- Helpers ----------
 
 SYSTEM = (HERE / "prompts" / "chonk.txt").read_text()
-LANG_NAME = {"es": "Rioplatense Spanish (voseo)", "en": "English"}
+LANGS = ("en", "fr")
+LANG_NAME = {"en": "English", "fr": "French (use tu, simple everyday words)"}
+TEMP_WORD = {
+    "en": {"freezing": "freezing", "cold": "cold", "warm": "warm", "hot": "hot", "burning": "burning", "found": "found it"},
+    "fr": {"freezing": "glacial", "cold": "froid", "warm": "tiède", "hot": "chaud", "burning": "brûlant", "found": "trouvé"},
+}
+CATEGORY_FR = {"an animal": "un animal", "food": "de la nourriture", "a plant": "une plante", "an object": "un objet",
+               "a vehicle": "un véhicule", "a building": "un bâtiment", "a landscape": "un paysage"}
 
+
+def L(lang: str, en: str, fr: str) -> str:
+    """Event texts for the How it works panel, in the player's language."""
+    return fr if lang == "fr" else en
+
+
+def n(x: int, lang: str) -> str:
+    return f"{x:,}".replace(",", "\u202f" if lang == "fr" else ",")
 
 def heat_for(rank: int) -> float:
     return 1.0 if rank <= WIN_RANK else round(float(1 - np.log(rank) / np.log(TOTAL)), 3)
@@ -125,8 +199,8 @@ def label_for(rank: int) -> str:
     return "freezing"
 
 
-def mosaic_for(idx: int, label: str) -> dict:
-    cols = MOSAIC_COLS[label]
+def mosaic_for(idx: int, label: str, guesses: int = 0) -> dict:
+    cols = min(MOSAIC_MAX, max(MOSAIC_COLS[label], MOSAIC_COLS["start"] + MOSAIC_STEP * guesses))
     img = Image.open(IMAGES / f"{META[idx]['id']}.jpg").convert("RGB")
     rows = max(1, round(cols * img.height / img.width))
     small = img.resize((cols, rows), Image.Resampling.BOX)
@@ -145,8 +219,172 @@ def about(m: dict) -> str:
     return m.get("caption") or m.get("description") or ", ".join(m.get("labels", [])) or "a photo"
 
 
-def ev(model: str, step: str, detail: str, ms: int) -> dict:
-    return {"model": model, "step": step, "detail": detail, "ms": ms}
+def answer_of(m: dict, lang: str) -> str:
+    """The short answer in the player's language. French on older banks: the first name Le Chonk listed."""
+    answers = m.get("answer") or {}
+    if answers.get(lang):
+        return answers[lang]
+    listed = (m.get("accepted") or {}).get(lang)
+    return (listed[0] if listed else "") or answers.get("en") or m.get("caption") or ""
+
+
+def core_of(m: dict, lang: str) -> str:
+    """The thing itself, without this photo's details: "laptop" for "stack of laptops". Le Chonk's clues are about this."""
+    return (m.get("core") or {}).get(lang) or answer_of(m, lang)
+
+
+def category_of(m: dict, lang: str) -> str:
+    cats = m.get("category") or {}
+    if cats.get(lang):
+        return cats[lang]
+    return CATEGORY_FR.get(cats.get("en", ""), "") if lang == "fr" else ""
+
+
+STOPWORDS = {"the", "an", "of", "with", "and", "in", "on", "is", "it", "its", "some",
+             "le", "la", "les", "un", "une", "des", "de", "du", "d", "l", "et", "en", "au", "aux", "avec", "c", "est",
+             "el", "los", "las", "una", "del", "con", "y", "al", "a"}
+
+
+def words(text: str) -> set[str]:
+    """Lowercase, no accents, no articles, singular: 'Las lanas' → {'lana'}."""
+    text = unicodedata.normalize("NFKD", text.lower())
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    out = set()
+    for w in re.findall(r"[a-zñ]+", text):
+        if w in STOPWORDS:
+            continue
+        if len(w) > 4 and w.endswith("es") and w[-3] not in "aeiou":
+            w = w[:-2]
+        elif len(w) > 3 and w.endswith("s"):
+            w = w[:-1]
+        out.add(w)
+    return out
+
+
+ACCEPT_SYSTEM = """A player must name what a hidden photo shows. You get the correct answer (in English).
+First, "core": the general name of the main thing, in {language}, without details of this particular photo ("laptop" for "stack of laptops", "dog" for "white dog").
+Then "accepted": in {language}, the names that should count as correct: the most common name first, then the core name, synonyms and regional variants.
+Only names of this same thing: no broader categories (not "object", "thing", "animal", "food"), no different things, no colors alone.
+Example in English for "ball of yarn": ["ball of yarn", "yarn", "wool", "ball of wool"].
+3 to 10 items, lowercase, each 1 to 3 words. Return only JSON: {{"core": "...", "accepted": ["..."]}}"""
+_accept_jobs: dict[tuple[str, str], threading.Thread] = {}
+
+
+def _make_accepted(m: dict, lang: str) -> None:
+    english = (m.get("answer") or {}).get("en") or m.get("caption") or ""
+    own = (m.get("answer") or {}).get(lang, "")
+    if not english or not MISTRAL_API_KEY:
+        return
+    try:
+        out, ms, thinking = mistral.chat_json_full(ACCEPT_SYSTEM.format(language="French" if lang == "fr" else "English"),
+                                                   f'Correct answer: "{english}"', timeout=30)
+        items = [str(x).strip().lower() for x in out.get("accepted", []) if str(x).strip()]
+    except Exception as error:  # noqa: BLE001
+        print(f"[accept] failed: {str(error)[:120]}")
+        return
+    core = str(out.get("core", "")).strip().lower()
+    names = list(dict.fromkeys([x for x in [own.lower(), *items, core] if x]))[:12]
+    if names:
+        m.setdefault("accepted", {})[lang] = names
+        if core:
+            m.setdefault("core", {})[lang] = core
+        m.setdefault("accepted_info", {})[lang] = {"ms": ms, "thinking": thinking}
+        print(f"[accept] {english!r} in {lang}: {names}")
+
+
+def prepare_accepted(m: dict, lang: str) -> None:
+    """Starts writing the list of correct names in the background as soon as the round starts."""
+    key = (m["id"], lang)
+    if lang in m.get("accepted", {}) or (key in _accept_jobs and _accept_jobs[key].is_alive()):
+        return
+    _accept_jobs[key] = threading.Thread(target=_make_accepted, args=(m, lang), daemon=True)
+    _accept_jobs[key].start()
+
+
+def names_it(text: str, m: dict, lang: str) -> str | None:
+    """Returns the accepted name the guess contains ('lana roja' contains 'lana'), or None."""
+    job = _accept_jobs.get((m["id"], lang))
+    if job:
+        job.join(timeout=15)
+    accepted = m.get("accepted", {}).get(lang) or [answer_of(m, lang)]
+    said = words(text)
+    for name in accepted:
+        need = words(name)
+        if need and need <= said:
+            return name
+    return None
+
+
+JUDGE_SYSTEM = """A player is guessing what a hidden photo shows. Decide if the guess names the same thing as the answer. The guess can be in English or French.
+Counts: synonyms, regional names, the main noun alone, a more specific name of the same thing ("dog", "puppy" or "samoyed" for "white dog"; "yarn" or "laine" for "ball of yarn").
+Doesn't count: a different thing, even if it looks alike ("polar bear" or "wolf" for "white dog"; "cat" for "dog"), and broad categories ("animal", "pet", "object").
+Return only JSON: {"same": true} or {"same": false}"""
+
+
+def judge(text: str, m: dict, lang: str) -> tuple[str | None, dict | None]:
+    """For close guesses the list didn't cover: Mistral Large 4 decides if it's the same thing.
+    Returns (the accepted name or None, an event for the How it works panel)."""
+    answer = answer_of(m, lang)
+    if not answer or not MISTRAL_API_KEY:
+        return None, None
+    try:
+        out, ms, thinking = mistral.chat_json_full(JUDGE_SYSTEM, f'Answer: "{answer}". Guess: "{text}".', timeout=20)
+    except Exception as error:  # noqa: BLE001
+        print(f"[judge] failed: {str(error)[:120]}")
+        return None, None
+    same = out.get("same") is True
+    print(f"[judge] {text!r} for {answer!r}: {'same thing' if same else 'not it'}")
+    event = ev("mistral-large-4", "judge",
+               L(lang, f"Your guess was close, so it checked whether “{text}” names the hidden photo",
+                 f"Ta réponse était proche, alors il a vérifié si « {text} » nomme la photo cachée"),
+               ms, thinking=redact(thinking, m),
+               output=L(lang, "Same thing: you found it", "C'est la même chose : trouvé") if same
+               else L(lang, "Not the same thing", "Ce n'est pas la même chose"))
+    if same:
+        m.setdefault("accepted", {}).setdefault(lang, [answer]).append(text.lower())
+        return text.lower(), event
+    return None, event
+
+
+def secret_words(m: dict) -> set[str]:
+    names = [*(m.get("answer") or {}).values(), m.get("caption") or "",
+             *[x for v in (m.get("accepted") or {}).values() for x in v]]
+    return {w for name in names for w in words(name) if len(w) >= 3}
+
+
+def redact(text: str, m: dict) -> str:
+    """While the round is on, the model's thinking is shown with the answer blacked out."""
+    if not text:
+        return ""
+    secret = secret_words(m)
+    return re.sub(r"[^\W\d_]+", lambda x: "▇▇▇" if words(x.group(0)) & secret else x.group(0), text)
+
+
+def shape_clue(answer: str, lang: str) -> str:
+    """'Two words, the first starts with R': the last hint, computed so it's always right."""
+    parts = answer.split()
+    if not parts:
+        return ""
+    if lang == "fr":
+        count = {1: "un mot", 2: "deux mots", 3: "trois mots"}.get(len(parts), f"{len(parts)} mots")
+        return f"C'est {count} et ça commence par {parts[0][0].upper()}."
+    count = {1: "one word", 2: "two words", 3: "three words"}.get(len(parts), f"{len(parts)} words")
+    return f"It's {count} and it starts with {parts[0][0].upper()}."
+
+
+def ev(model: str, step: str, detail: str, ms: int, *, thinking: str = "", output: str = "",
+       images: list[dict] | None = None, link: dict | None = None) -> dict:
+    """One turn in the How it works panel: which model, what it did, what it thought, what came out."""
+    out = {"model": model, "step": step, "detail": detail, "ms": ms}
+    if thinking:
+        out["thinking"] = thinking[:4000]
+    if output:
+        out["output"] = output
+    if images:
+        out["images"] = images
+    if link:
+        out["link"] = link
+    return out
 
 
 # ---------- Rounds ----------
@@ -168,10 +406,14 @@ class Round:
 
     @property
     def best_label(self) -> str:
-        return label_for(min(g["rank"] for g in self.guesses)) if self.guesses else "start"
+        if not self.guesses:
+            return "start"
+        return max((g["label"] for g in self.guesses), key=LABEL_ORDER.index)
 
 
 rounds: dict[str, Round] = {}
+LABEL_ORDER = ["freezing", "cold", "warm", "hot", "burning", "found"]
+JUDGE_RANK = 40  # guesses this close that the list didn't cover go to Mistral Large 4 to decide
 
 
 def get_round(round_id: str) -> Round:
@@ -189,81 +431,119 @@ def get_round(round_id: str) -> Round:
 
 FALLBACK = {
     "en": {
-        "intro": "I hid a photo. Describe it to me.",
+        "intro": "I hid a photo. Tell me what it is.",
         "freezing": "Freezing. Try a completely different idea.",
         "cold": "Cold. Think about what it could be.",
         "warm": "Warm. Something in there is right.",
-        "hot": "Hot. Now add a detail.",
-        "burning": "Burning. One more word.",
+        "hot": "Hot. Say it simpler.",
+        "burning": "Burning. You almost have it.",
         "found": "Found it. I'm almost impressed.",
-        "hint": "Look at the colors. That's all you get.",
+        "hint": "Think about what it's used for.",
         "end": "Good game. Another one?",
     },
-    "es": {
-        "intro": "Escondí una foto. Describímela.",
-        "freezing": "Helado. Probá con otra idea.",
-        "cold": "Frío. Pensá qué podría ser.",
-        "warm": "Tibio. Algo de eso va.",
-        "hot": "Caliente. Sumale un detalle.",
-        "burning": "Te quemás. Una palabra más.",
-        "found": "La encontraste. Casi me impresionás.",
-        "hint": "Mirá los colores. Es todo lo que te digo.",
-        "end": "Buena partida. ¿Otra?",
+    "fr": {
+        "intro": "J'ai caché une photo. Dis-moi ce que c'est.",
+        "freezing": "Glacial. Essaie une tout autre idée.",
+        "cold": "Froid. Réfléchis à ce que ça pourrait être.",
+        "warm": "Tiède. Il y a du vrai là-dedans.",
+        "hot": "Chaud. Dis-le plus simplement.",
+        "burning": "Brûlant. Tu y es presque.",
+        "found": "Trouvé. Je suis presque impressionné.",
+        "hint": "Pense à quoi ça sert.",
+        "end": "Bien joué. On en refait une ?",
     },
 }
 
+# Hints go from vague to clear, one fact each. The start of the round gives only the category.
 HINT_STEPS = [
-    "Give the first hint: what kind of thing it is (an animal, food, an object, a vehicle, a plant, a place) and where it is.",
-    "Give the second hint: the main colors and one detail of the main subject, still without naming it.",
-    "Give the last hint: a strong clue, like what it's used for, what it does or what it looks like, without saying its name.",
+    "Give hint 1 of 3, a vague one: only where it lives, where it's usually found or when people use it. "
+    "Not what it does, not how it looks. Example for a crab: \"It lives near the sea.\"",
+    "Give hint 2 of 3, clearer: one thing it does or what it's used for. Just one, not two. "
+    "Example for a crab: \"It walks sideways.\"",
+    "Give hint 3 of 3, the strongest: say exactly this sentence and nothing else: \"{shape}\"",
 ]
+INTRO = {
+    "en": {"food": "something to eat"},
+    "fr": {"de la nourriture": "quelque chose qui se mange"},
+}
+FALLBACK_HINTS = {
+    "en": ["Think about what it's used for.", "It's {category}. Say it the way you'd say it to a friend.", "{shape}"],
+    "fr": ["Pense à quoi ça sert.", "C'est {category}. Dis-le comme tu le dirais à un ami.", "{shape}"],
+}
 
 
 def chonk_line(r: Round, moment: str) -> tuple[str, list[dict]]:
     system = SYSTEM.format(total=f"{TOTAL:,}", language=LANG_NAME[r.lang])
     meta = META[r.target]
+    temp = TEMP_WORD[r.lang]
     history = "\n".join(
-        (f'{i + 1}. "{g["text"]}"' if g.get("kind") != "photo" else f"{i + 1}. picked a similar-looking photo ({g['text'][8:]})")
-        + f' → {g["label"]} (rank {g["rank"]} of {TOTAL})'
+        (f'{i + 1}. "{g["text"]}"' if g.get("kind") != "photo" else f"{i + 1}. picked a similar-looking photo")
+        + f' → {temp[g["label"]]}'
         for i, g in enumerate(r.guesses)) or "(no guesses yet)"
     given = "\n".join(f"- {h}" for h in r.hints) or "(none yet)"
-    context = (f"Private note about the hidden photo (never quote it): {about(meta)}\n"
-               f"The player wins when the photo lands in the top {WIN_RANK}, so a short, accurate description is enough.\n\n"
-               f"Player's guesses so far, oldest first:\n{history}\n\nClues you already gave:\n{given}\n\n")
+    answer, category = answer_of(meta, r.lang), category_of(meta, r.lang)
+    core = core_of(meta, r.lang)
+    context = ((f'The thing to find: "{core}"' + (f" (category: {category})" if category else "")
+                + (f'. This photo shows "{answer}", but your clues are about the thing in general, never about this photo' if answer != core
+                   else ". Your clues are about the thing in general, never about this particular photo")
+                + ". Never say it, any word of it, or an obvious synonym before the round is over.\n") if answer
+               else f"What the photo shows (never quote it): {about(meta)}\n")
+    context += f"\nPlayer's guesses so far, oldest first:\n{history}\n\nClues you already gave:\n{given}\n\n"
     if moment == "intro":
-        user = context + "Write the opening line: you just hid this photo. Tease one tiny, vague thing about it to get them started."
-        detail = "Le Chonk looked at the hidden photo and wrote the intro"
-    elif moment == "guess":
+        # Fixed line, no model: the start only says the category, so it can never give the answer away.
+        thing = INTRO[r.lang].get(category, category)
+        line = (L(r.lang, f"I hid {thing}. What is it?", f"J'ai caché {thing}. C'est quoi ?") if category
+                else L(r.lang, "I hid a photo. What is it?", "J'ai caché une photo. C'est quoi ?"))
+        return line, [ev("system", "category",
+                         L(r.lang, "Le Chonk's first line only says the category. Hints come from Mistral Large 4 when you ask",
+                           "La première phrase de Le Chonk dit seulement la catégorie. Les indices viennent de Mistral Large 4 quand tu les demandes"),
+                         0, output=line)]
+    if moment == "guess":
         last = r.guesses[-1]
-        trend = ""
-        if len(r.guesses) > 1:
-            prev = r.guesses[-2]["rank"]
-            trend = " It's warmer than the previous guess." if last["rank"] < prev else (" It's colder than the previous guess." if last["rank"] > prev else "")
-        said = f"picked a photo that looks like this: {last['text'][8:]}" if last.get("kind") == "photo" else f'said "{last["text"]}"'
-        user = context + (f"In the latest guess the player {said} ({last['label']}).{trend} "
-                          "React to it: say what in it matches the photo and what doesn't, and point them in a better direction.")
-        detail = "Le Chonk compared your description with the hidden photo"
+        said = "picked a similar-looking photo" if last.get("kind") == "photo" else f'said "{last["text"]}"'
+        late = len(r.guesses) >= 4 and r.best_label not in ("hot", "burning", "found")
+        early = len(r.guesses) <= 3
+        user = context + (f"The player just {said}. The game says: {temp[last['label']]}. "
+                          f"React in one short sentence. Start with \"{temp[last['label']].capitalize()}\". "
+                          "Then compare their guess with the answer: one thing they have in common, or one way they differ "
+                          "(for \"bear\" when the answer is a dog: \"furry like a bear, but much friendlier\"). "
+                          + ("Keep it subtle: no clue that alone gives the answer away (for a dog, don't say it barks)." if early
+                             else "You can be clearer now, but still don't say the answer.")
+                          + (" They're stuck: give a clear riddle about what it's used for or how people live with it." if late else ""))
+        detail = L(r.lang, "Le Chonk compared your guess with the answer", "Le Chonk a comparé ta réponse avec la solution")
     elif moment == "hint":
-        user = context + HINT_STEPS[min(len(r.hints), MAX_HINTS - 1)]
-        detail = f"Le Chonk looked at the hidden photo and gave hint {len(r.hints) + 1} of {MAX_HINTS}"
+        user = context + HINT_STEPS[min(len(r.hints), MAX_HINTS - 1)].format(shape=shape_clue(core, r.lang))
+        detail = L(r.lang, f"Le Chonk read the answer and wrote hint {len(r.hints) + 1} of {MAX_HINTS}",
+                   f"Le Chonk a lu la réponse et a écrit l'indice {len(r.hints) + 1} sur {MAX_HINTS}")
     else:
         result = "won" if r.won else ("gave up" if r.gave_up else "ran out of guesses")
-        user = context + (f"The round is over: the player {result}. Now you may name what the photo shows. "
-                          "Comment on their closest guess and what they missed.")
-        detail = "Le Chonk looked at the photo and your guesses"
+        user = context + (f"The round is over: the player {result}. Now you may say what it was. "
+                          "One short sentence about their closest guess.")
+        detail = L(r.lang, "Round over: Le Chonk read your guesses and wrote his last line",
+                   "Partie finie : Le Chonk a lu tes réponses et a écrit sa dernière phrase")
     fallback_key = moment if moment in ("intro", "hint", "end") else r.guesses[-1]["label"]
+    fallback = FALLBACK[r.lang][fallback_key]
+    if moment == "intro" and category:
+        fallback = L(r.lang, f"I hid a photo. It's {category}.", f"J'ai caché une photo. C'est {category}.")
+    if moment == "hint" and answer:
+        step = FALLBACK_HINTS[r.lang][min(len(r.hints), MAX_HINTS - 1)]
+        fallback = step.format(category=category or L(r.lang, "something everyday", "un objet du quotidien"),
+                               shape=shape_clue(core, r.lang))
+    fallback_detail = L(r.lang, "Mistral Large 4 didn't answer in time, so Le Chonk used a prewritten line",
+                        "Mistral Large 4 n'a pas répondu à temps, alors Le Chonk a utilisé une phrase toute prête")
     if not MISTRAL_API_KEY:
-        return FALLBACK[r.lang][fallback_key], [ev("system", "fallback", "No API key: Le Chonk used a prewritten line", 0)]
+        return fallback, [ev("system", "fallback", fallback_detail, 0, output=fallback)]
     try:
-        out, ms = mistral.chat_json(system, user, image=IMAGES / f"{meta['id']}.jpg")
+        out, ms, thinking = mistral.chat_json_full(system, user)  # text only: quicker, and no clues about this exact photo
         line = str(out.get("line", "")).strip()
         if not line:
             raise RuntimeError(f"empty answer: {out}")
-        return line, [ev("mistral-large-4", "write_line", f"{detail} ({mistral.chat_model})", ms)]
+        if moment != "end":
+            thinking = redact(thinking, meta)
+        return line, [ev("mistral-large-4", "write_line", detail, ms, thinking=thinking, output=line)]
     except Exception as error:  # noqa: BLE001
         print(f"[chonk] {moment} failed → {error}")
-        return FALLBACK[r.lang][fallback_key], [ev("system", "fallback", f"Mistral Large 4 didn't answer, so Le Chonk used a prewritten line ({str(error)[:120]})", 0)]
-
+        return fallback, [ev("system", "fallback", fallback_detail, 0, output=fallback)]
 
 # ---------- API ----------
 
@@ -299,10 +579,6 @@ class ChonkIn(BaseModel):
     moment: str = "guess"
 
 
-class VoiceIn(BaseModel):
-    text: str
-    lang: str = "en"
-
 
 @app.get("/")
 def root() -> dict:
@@ -311,7 +587,7 @@ def root() -> dict:
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"ok": True, **STATE, "total": TOTAL, "targets": len(TARGETS), "win_rank": WIN_RANK,
+    return {"ok": True, **STATE, "total": TOTAL, "targets": {lang: len(v) for lang, v in TARGETS.items()}, "win_rank": WIN_RANK,
             "model": "mistral-multimodal-embed", "device": getattr(clip, "device", None), "api_key": bool(MISTRAL_API_KEY)}
 
 
@@ -325,14 +601,32 @@ def image(name: str) -> FileResponse:
 @app.post("/api/round")
 def new_round(body: RoundIn) -> dict:
     require_ready()
-    lang = body.lang if body.lang in ("en", "es") else "en"
+    lang = body.lang if body.lang in LANGS else "en"
     rid = f"r_{uuid.uuid4().hex[:12]}"
-    r = Round(target=random.choice(TARGETS), lang=lang)
+    r = Round(target=random.choice(TARGETS.get(lang) or list(range(TOTAL))), lang=lang)
     rounds[rid] = r
+    prepare_accepted(META[r.target], lang)
+    t0 = time.perf_counter()
+    mosaic = mosaic_for(r.target, "start")
+    pixel_ms = max(1, round((time.perf_counter() - t0) * 1000))
     line, events = chonk_line(r, "intro")
-    print(f"[round] {rid} target={META[r.target]['id']} ({about(META[r.target])[:60]})")
+    print(f"[round] {rid} target={META[r.target]['id']} (answer: {answer_of(META[r.target], 'en') or about(META[r.target])[:60]})")
+    game = [
+        ev("system", "pick", L(lang, f"Picked one of the {n(len(TARGETS.get(lang) or []), lang)} photos that can be hidden, at random",
+                               f"A choisi au hasard une des {n(len(TARGETS.get(lang) or []), lang)} photos qui peuvent être cachées"), 0),
+        pixel_event(mosaic, pixel_ms, lang),
+    ]
     return {"round_id": rid, "total": TOTAL, "max_guesses": MAX_GUESSES, "max_hints": MAX_HINTS, "win_rank": WIN_RANK,
-            "intro": line, "mosaic": mosaic_for(r.target, "start"), "events": events}
+            "intro": line, "mosaic": mosaic, "events": game + events}
+
+
+def pixel_event(mosaic: dict, ms: int, lang: str, sharper: bool = False) -> dict:
+    size = f"{mosaic['cols']} × {mosaic['rows']}"
+    return ev("system", "pixelate",
+              L(lang, f"{'Sharpened' if sharper else 'Pixelated'} the photo: {size} squares. Plain code, no model. "
+                      "Only the colors reach your browser, so the real photo can't be peeked at",
+                f"A {'affiné' if sharper else 'pixelisé'} la photo : {size} carrés. Du code simple, sans modèle. "
+                "Seules les couleurs arrivent dans ton navigateur, la vraie photo reste cachée"), ms)
 
 
 @app.post("/api/guess")
@@ -351,7 +645,10 @@ def guess(body: GuessIn) -> dict:
         q = VECS[exclude]
         entry = {"text": f"[photo] {about(META[exclude])[:80]}", "kind": "photo", "image_id": body.image_id,
                  "thumb": public(META[exclude])["thumb"]}
-        embed_event = ev("clipstral", "embed_image", "Clipstral already had that photo as 1,024 numbers, so it searched with the photo itself", 0)
+        embed_event = ev("clipstral", "embed_image",
+                         L(r.lang, "It already had that photo as 1,024 numbers, so it searched with the photo itself",
+                           "Il avait déjà cette photo en 1 024 nombres, alors il a cherché avec la photo elle-même"), 0,
+                         images=[public(META[exclude])])
     else:
         text = body.text.strip()
         if not text or len(text) > 200:
@@ -362,7 +659,9 @@ def guess(body: GuessIn) -> dict:
         with clip_lock:
             q = clip.embed_texts([text])[0].numpy()
         entry = {"text": text, "kind": "text"}
-        embed_event = ev("clipstral", "embed_text", "Clipstral turned your description into 1,024 numbers",
+        embed_event = ev("clipstral", "embed_text",
+                         L(r.lang, f"Turned “{text}” into 1,024 numbers that capture its meaning",
+                           f"A transformé « {text} » en 1 024 nombres qui capturent son sens"),
                          round((time.perf_counter() - t0) * 1000))
     t1 = time.perf_counter()
     sims = VECS @ q
@@ -373,25 +672,48 @@ def guess(body: GuessIn) -> dict:
     order = np.argsort(-sims)[:6].tolist()
     hints = [public(META[i]) for i in order if i != r.target and i != exclude][:5]
     search_ms = max(1, round((time.perf_counter() - t1) * 1000))
-    label = label_for(rank)
+    # Clipstral's rank says how close you are; you win by naming the thing.
+    # "lana" for "ovillo de lana" wins even if the photo is far down; "oso polar" for a white dog doesn't, even at #7.
+    named, judge_event, list_hit = None, None, False
+    if entry["kind"] == "text":
+        named = names_it(entry["text"], META[r.target], r.lang)
+        list_hit = bool(named)
+        if not named and rank <= JUDGE_RANK:
+            named, judge_event = judge(entry["text"], META[r.target], r.lang)
+    label = "found" if named else label_for(rank)
+    if label == "found" and not named:
+        label = "burning"  # very close, but not the thing
     r.guesses.append({**entry, "rank": rank, "label": label})
-    r.won = rank <= WIN_RANK
+    r.won = bool(named)
+    t3 = time.perf_counter()
+    mosaic = mosaic_for(r.target, "found" if r.won else r.best_label, len(r.guesses))
+    pixel_ms = max(1, round((time.perf_counter() - t3) * 1000))
     return {
         "guess_number": len(r.guesses),
         "guesses_left": MAX_GUESSES - len(r.guesses),
         "rank": rank,
         "best_rank": min(g["rank"] for g in r.guesses),
         "total": TOTAL,
-        "heat": heat_for(rank),
+        "heat": 1.0 if named else min(heat_for(rank), 0.95),
         "label": label,
         "won": r.won,
         "over": r.over,
         "hints": hints,
-        "mosaic": mosaic_for(r.target, r.best_label),
+        "mosaic": mosaic,
         "events": [
             embed_event,
-            ev("clipstral", "search", f"Compared it with {TOTAL:,} photos; the hidden one landed at #{rank:,} "
-                                      f"(similarity {float(target_sim):.3f})", search_ms),
+            ev("clipstral", "search",
+               L(r.lang, f"Lined up all {n(TOTAL, r.lang)} photos by how close their numbers are to yours. These came first:",
+                 f"A classé les {n(TOTAL, r.lang)} photos selon la proximité de leurs nombres avec les tiens. Celles-ci arrivent en tête :"),
+               search_ms, images=hints,
+               output=L(r.lang, f"The hidden photo is #{n(rank, r.lang)} of {n(TOTAL, r.lang)} (similarity {float(target_sim):.3f})",
+                        f"La photo cachée est n° {n(rank, r.lang)} sur {n(TOTAL, r.lang)} (similarité {float(target_sim):.3f})")),
+            *([ev("mistral-large-4", "accept",
+                  L(r.lang, "At the start of the round it wrote the names that count as correct. Your guess contains one",
+                    "Au début de la partie, il a écrit les noms qui comptent comme bons. Ta réponse en contient un"), 0,
+                  output=L(r.lang, "On the list: you found it", "Dans la liste : trouvé"))] if list_hit else []),
+            *([judge_event] if judge_event else []),
+            pixel_event(mosaic, pixel_ms, r.lang, sharper=True),
         ],
     }
 
@@ -429,35 +751,29 @@ def reveal(round_id: str) -> dict:
         "target": public(META[r.target]),
         "guesses": [{k: g[k] for k in ("text", "rank", "label", "kind", "thumb") if k in g} for g in r.guesses],
         "won": r.won,
+        "answer": answer_of(META[r.target], r.lang),
         "hints_used": len(r.hints),
         "share": f"Hot / Cold · {score}/{MAX_GUESSES}{hints}\n" + "".join(squares[g["label"]] for g in r.guesses),
-        "events": [],
+        "events": reveal_events(r),
     }
 
 
-@app.post("/api/voice")
-def voice(body: VoiceIn) -> Response:
-    """Not used by the UI right now (Le Chonk doesn't talk)."""
-    if not MISTRAL_API_KEY or not body.text.strip():
-        return Response(status_code=204)
-    try:
-        audio, mime, ms = mistral.speak(body.text[:300], body.lang if body.lang in ("en", "es") else "en")
-    except Exception as error:  # noqa: BLE001
-        print(f"[voice] {type(error).__name__}: {error}")
-        return Response(status_code=204)
-    return Response(content=audio, media_type=mime, headers={"X-Events": json.dumps([ev("voxtral", "tts", "Voxtral gave Le Chonk his voice", ms)])})
-
-
-@app.post("/api/transcribe")
-def transcribe(audio: UploadFile = File(...), lang: str = Form("en")) -> dict:
-    if not MISTRAL_API_KEY:
-        raise HTTPException(503, "Voice needs MISTRAL_API_KEY.")
-    try:
-        text, ms = mistral.transcribe(audio.file.read(), audio.filename or "guess.wav")
-    except Exception as error:  # noqa: BLE001
-        print(f"[transcribe] {error}")
-        raise HTTPException(502, "Voxtral couldn't transcribe that. Try again or type it.") from error
-    return {"text": text, "events": [ev("voxtral", "transcribe", f"Voxtral transcribed your voice: “{text}”", ms)]}
+def reveal_events(r: Round) -> list[dict]:
+    m = META[r.target]
+    out = []
+    credit = m.get("credit") or {}
+    if credit.get("name"):
+        out.append(ev("system", "credit", L(r.lang, f"Photo by {credit['name']}, shared under a Creative Commons license",
+                                            f"Photo de {credit['name']}, partagée sous licence Creative Commons"), 0,
+                      link={"url": credit.get("url", ""), "text": credit["name"]}))
+    names = (m.get("accepted") or {}).get(r.lang)
+    if not names:
+        return out
+    info = (m.get("accepted_info") or {}).get(r.lang, {})
+    return out + [ev("mistral-large-4", "accept",
+               L(r.lang, "When the round started, it wrote the names that count as correct (shown now that it's over)",
+                 "Au début de la partie, il a écrit les noms qui comptent comme bons (affichés maintenant que c'est fini)"),
+               info.get("ms", 0), thinking=info.get("thinking", ""), output=", ".join(names))]
 
 
 if __name__ == "__main__":

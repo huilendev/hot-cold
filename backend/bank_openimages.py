@@ -23,7 +23,7 @@ import httpx
 import numpy as np
 from PIL import Image, ImageOps
 
-from config import BANK, BANK_SIZE, CAP_PER_CLASS, EMBED_SIZE, IMAGES, TARGETS_WANTED, WIN_RANK
+from config import BANK, BANK_SIZE, CAP_PER_CLASS, EMBED_SIZE, IMAGES
 
 OI = "https://storage.googleapis.com/openimages"
 CLASSES_URL = f"{OI}/v7/oidv7-class-descriptions.csv"
@@ -209,58 +209,18 @@ def embed(clip, items: list[dict], progress: Progress) -> np.ndarray:
     return np.concatenate(vecs).astype(np.float32)
 
 
-def pick_targets(clip, items: list[dict], vecs: np.ndarray, progress: Progress) -> list[int]:
-    """Keeps photos that a short, plain description finds in the top WIN_RANK."""
-    import mistral
-
-    system = ("You help build a guessing game. Describe the photo the way a player would guess it: 2 to 5 words, "
-              "English, the main thing plus at most one detail (a color or what it's doing). "
-              'Examples: "orange cat", "red double-decker bus", "pizza with mushrooms". Return only JSON: {"caption": "..."}')
-    order = list(range(len(items)))
-    random.Random(3).shuffle(order)
-    keep: list[int] = []
-    lock = threading.Lock()
-    checked = [0]
-
-    def check(i: int) -> None:
-        if len(keep) >= TARGETS_WANTED:
-            return
-        try:
-            out, _ = mistral.chat_json(system, f"Labels: {', '.join(items[i]['labels'])}", image=IMAGES / f"{items[i]['id']}.jpg")
-            caption = str(out.get("caption", "")).strip()
-        except Exception as error:  # noqa: BLE001
-            print(f"[targets] caption failed: {error}")
-            return
-        if not caption:
-            return
-        with lock:
-            q = clip.embed_texts([caption])[0].numpy()
-            sims = vecs @ q
-            rank = int((sims > sims[i]).sum()) + 1
-            checked[0] += 1
-            if rank <= WIN_RANK:
-                items[i]["caption"] = caption
-                keep.append(i)
-            if checked[0] % 20 == 0:
-                progress(f"Choosing photos a short description can find ({len(keep)}/{TARGETS_WANTED})",
-                         0.8 + 0.19 * min(1, len(keep) / TARGETS_WANTED))
-
-    with ThreadPoolExecutor(6) as pool:
-        list(pool.map(check, order[: TARGETS_WANTED * 4]))
-    print(f"[targets] kept {len(keep)} of {checked[0]} checked")
-    return keep
-
-
 def build(clip, progress: Progress) -> None:
     with httpx.Client(follow_redirects=True) as client:
         items = download(pick(client, progress), progress)
     vecs = embed(clip, items, progress)
-    targets = pick_targets(clip, items, vecs, progress)
+    import targets as hidden
+
+    chosen = hidden.choose(clip, items, vecs, progress, note=lambda m: ", ".join(m.get("labels", [])))
     BANK.mkdir(parents=True, exist_ok=True)
     for it in items:
         it.pop("rotation", None)
     np.save(BANK / "vectors.f16.npy", vecs.astype(np.float16))
     (BANK / "meta.json").write_text(json.dumps(items, ensure_ascii=False))
-    (BANK / "targets.json").write_text(json.dumps([items[i]["id"] for i in targets]))
+    (BANK / "targets.json").write_text(json.dumps(chosen))
     progress("Bank ready", 1.0)
-    print(f"[bank] ready: {len(items)} photos, {len(targets)} hidden-photo candidates")
+    print(f"[bank] ready: {len(items)} photos, {len(chosen['en'])} / {len(chosen['es'])} hidden-photo candidates (en / es)")
