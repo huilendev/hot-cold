@@ -66,6 +66,7 @@ def choose(clip, meta: list[dict], vecs: np.ndarray, progress: Callable[[str, fl
         answer = {lang: str(out.get(lang, "")).strip().strip(".").lower() for lang in LANGS}
         ok = bool(out.get("good")) and all(answer.values()) and all(len(a.split()) <= 4 for a in answer.values())
         with lock:
+            meta[i]["checked"] = True
             seen["checked"] += 1
             if ok:
                 seen["good"] += 1
@@ -87,3 +88,48 @@ def choose(clip, meta: list[dict], vecs: np.ndarray, progress: Callable[[str, fl
     print(f"[targets] checked {seen['checked']} photos ({seen['failed']} failed): {seen['good']} have one clear subject; "
           f"hidden-photo candidates: {len(keep['en'])} in English, {len(keep['fr'])} in French")
     return {"version": VERSION, **keep}
+
+
+# Groups that come first when looking for more photos to curate: the bank already has plenty of animals.
+REVIEW_ORDER = ["food", "objects", "vehicles", "places", "plants", "animals"]
+
+
+def review_more(meta: list[dict], limit: int, progress: Callable[[str], None] = print,
+                note: Callable[[dict], str] = lambda m: "") -> int:
+    """For /curate: Mistral Large 4 looks at photos nobody checked yet and gives the clear ones a short answer.
+    No ranking test here: the player wins by naming the thing. Returns how many new photos it approved."""
+    import mistral
+
+    todo = [i for i, m in enumerate(meta) if not m.get("checked") and not (m.get("answer") or {}).get("en")]
+    random.Random(11).shuffle(todo)
+    rank = {g: k for k, g in enumerate(REVIEW_ORDER)}
+    todo.sort(key=lambda i: rank.get(meta[i].get("group", ""), len(REVIEW_ORDER)))
+    todo = todo[:limit]
+    lock = threading.Lock()
+    seen = {"checked": 0, "good": 0}
+
+    def check(i: int) -> None:
+        extra = note(meta[i])
+        user = "Is this a good hidden photo?" + (f"\nWhat the photo's source says about it: {extra}" if extra else "")
+        try:
+            out, _ = mistral.chat_json(SYSTEM, user, image=IMAGES / f"{meta[i]['id']}.jpg")
+        except Exception as error:  # noqa: BLE001
+            print(f"[review] Mistral Large 4 failed on one photo: {str(error)[:120]}")
+            return
+        answer = {lang: str(out.get(lang, "")).strip().strip(".").lower() for lang in LANGS}
+        ok = bool(out.get("good")) and all(answer.values()) and all(len(a.split()) <= 4 for a in answer.values())
+        with lock:
+            meta[i]["checked"] = True
+            seen["checked"] += 1
+            if ok:
+                seen["good"] += 1
+                meta[i]["answer"] = answer
+                meta[i]["category"] = {lang: str(out.get(f"category_{lang}", "")).strip() for lang in LANGS}
+            if seen["checked"] % 25 == 0:
+                progress(f"[review] {seen['checked']}/{len(todo)} photos checked, {seen['good']} new ones for /curate")
+
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(check, todo))
+    progress(f"[review] done: {seen['checked']} photos checked, {seen['good']} new ones for /curate")
+    return seen["good"]
+
