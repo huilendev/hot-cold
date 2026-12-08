@@ -10,6 +10,7 @@ return 503 with the build status until the bank is ready.
 from __future__ import annotations
 
 import json
+import os
 import random
 import re
 import threading
@@ -74,13 +75,68 @@ def is_unsplash() -> bool:
     return any("unsplash" in str(m.get("base", "")) for m in META[:20])
 
 
+CURATED = HERE / "curated.json"  # photos picked by hand on /curate: only these can be the hidden one
+# CURATED_WHOLE_BANK=1 also drops every other photo, so the hand-picked ones are the whole game.
+CURATED_WHOLE_BANK = os.environ.get("CURATED_WHOLE_BANK", "") == "1"
+FIRST_IDS: list[str] = []  # photos already used as hidden ones before curating
+FULL_META: list[dict] = []  # the whole bank, for the /curate page
+REVIEW_MORE = int(os.environ.get("REVIEW_MORE", "800"))  # photos Mistral Large 4 checks per start to feed /curate
+
+
+def review_more_photos() -> None:
+    """Background, after the game is ready: Mistral Large 4 checks photos nobody looked at yet, so /curate has more
+    to choose from. Non-animals first. Saved to the bank, so each photo is checked only once."""
+    if not MISTRAL_API_KEY or REVIEW_MORE <= 0 or is_unsplash() or CURATED.exists():
+        return  # with curated.json the photos are chosen: no more reviewing
+    approved = sum(1 for m in FULL_META if (m.get("answer") or {}).get("en"))
+    if approved >= 900:
+        return
+
+    def work() -> None:
+        try:
+            new = hidden.review_more(FULL_META, REVIEW_MORE, note=lambda m: ", ".join(m.get("labels", [])))
+            if new:
+                (BANK / "meta.json").write_text(json.dumps(FULL_META, ensure_ascii=False))
+                bank_store.push()
+                print("[review] saved: these photos won't be checked again")
+        except Exception as error:  # noqa: BLE001
+            print(f"[review] failed: {error}")
+
+    threading.Thread(target=work, daemon=True).start()
+
+
 def load_bank() -> None:
-    global META, VECS, INDEX, TARGETS, TOTAL
+    global META, VECS, INDEX, TARGETS, TOTAL, FIRST_IDS, FULL_META
     META = json.loads((BANK / "meta.json").read_text())
     VECS = np.load(BANK / "vectors.f16.npy").astype(np.float32)
     INDEX = {m["id"]: i for i, m in enumerate(META)}
-    TOTAL = len(META)
     data = json.loads((BANK / "targets.json").read_text()) if (BANK / "targets.json").exists() else None
+    ids = (data.get("en") or []) if isinstance(data, dict) else (data or [])
+    # For /curate: first the photos already used as hidden ones, then every other photo Mistral Large 4
+    # judged clear and gave a short answer (they only missed the old "the answer must rank it top 4" test).
+    FIRST_IDS = [i for i in ids if i in INDEX]
+    FULL_META = META  # the whole bank, before any curating (more answers land here while /curate is open)
+    if CURATED.exists():
+        picked = set(json.loads(CURATED.read_text()))
+        keep = [i for i, m in enumerate(META) if m["id"] in picked]
+        if len(keep) >= 20 and CURATED_WHOLE_BANK:
+            # Hand-picked photos are the whole game: the hidden photo and every photo it hides among.
+            META = [META[i] for i in keep]
+            VECS = VECS[keep]
+            INDEX = {m["id"]: i for i, m in enumerate(META)}
+            TOTAL = len(META)
+            TARGETS = {lang: list(range(TOTAL)) for lang in LANGS}
+            print(f"[bank] curated: {TOTAL} hand-picked photos, the whole game")
+            return
+        if len(keep) >= 20:
+            # Default: only the hand-picked photos can be hidden, but they still hide among the whole bank,
+            # so Clipstral keeps plenty of look-alikes to show and the temperature stays fine-grained.
+            TOTAL = len(META)
+            TARGETS = {lang: keep for lang in LANGS}
+            print(f"[bank] {TOTAL} photos; curated: {len(keep)} hand-picked ones can be the hidden one")
+            return
+        print(f"[bank] curated.json has only {len(keep)} photos from this bank; ignoring it")
+    TOTAL = len(META)
     if isinstance(data, dict):  # a language without its own list (French on older banks) uses the English one
         TARGETS = {lang: [INDEX[i] for i in (data.get(lang) or data.get("en", [])) if i in INDEX] for lang in LANGS}
     elif isinstance(data, list):  # older banks: one list for every language
@@ -150,9 +206,10 @@ def startup() -> None:
             progress("Saving the bank to Hugging Face", 0.995)
             bank_store.push()
         load_bank()
-        if targets_version() < hidden.VERSION and MISTRAL_API_KEY:
+        if targets_version() < hidden.VERSION and MISTRAL_API_KEY and not CURATED.exists():
             choose_targets()  # reuses the photos and vectors already on disk
         STATE.update(ready=True, status=STATE["status"] if STATE["status"].startswith("Choosing") else "Ready", progress=1.0)
+        review_more_photos()
     except Exception as error:  # noqa: BLE001
         STATE.update(status=f"Failed: {error}")
         print(f"[startup] failed: {error}")
@@ -589,6 +646,22 @@ def root() -> dict:
 def health() -> dict:
     return {"ok": True, **STATE, "total": TOTAL, "targets": {lang: len(v) for lang, v in TARGETS.items()}, "win_rank": WIN_RANK,
             "model": "mistral-multimodal-embed", "device": getattr(clip, "device", None), "api_key": bool(MISTRAL_API_KEY)}
+
+
+@app.get("/api/candidates")
+def candidates() -> dict:
+    """For the /curate page: every photo that can be hidden, with its answer, and which ones are curated now."""
+    require_ready()
+    picked = set(json.loads(CURATED.read_text())) if CURATED.exists() else set()
+    first = set(FIRST_IDS)
+    by_id = {m["id"]: m for m in FULL_META}
+    photos = [dict(by_id[i], _extra=False) for i in FIRST_IDS if i in by_id] + [
+        dict(m, _extra=True) for m in FULL_META if (m.get("answer") or {}).get("en") and m["id"] not in first]
+    return {"curated": sorted(picked), "photos": [
+        {"id": m["id"], "thumb": public(m)["thumb"], "url": public(m)["url"],
+         "answer": (m.get("answer") or {}).get("en") or m.get("caption") or "",
+         "category": (m.get("category") or {}).get("en", ""), "extra": m.get("_extra", False)}
+        for m in photos]}
 
 
 @app.get("/api/img/{name}")
