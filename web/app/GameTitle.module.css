@@ -19,38 +19,6 @@
   transition: color var(--expression-duration) var(--ease-out);
 }
 
-.hot {
-  --particle-travel: -0.32em;
-  --particle-origin: 9%;
-}
-
-.cold {
-  --particle-travel: 0.27em;
-  --particle-origin: 86%;
-}
-
-.particles {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.particles i {
-  position: absolute;
-  top: var(--particle-origin);
-  left: var(--origin);
-  width: clamp(2px, 0.043em, 6px);
-  aspect-ratio: 1;
-  background: currentColor;
-  opacity: 0;
-}
-
-.particles i:nth-child(1) { --origin: 9%; --drift: -0.13em; --delay: 30ms; }
-.particles i:nth-child(2) { --origin: 24%; --drift: -0.06em; --delay: 95ms; }
-.particles i:nth-child(3) { --origin: 46%; --drift: 0.03em; --delay: 0ms; }
-.particles i:nth-child(4) { --origin: 72%; --drift: 0.07em; --delay: 115ms; }
-.particles i:nth-child(5) { --origin: 89%; --drift: 0.14em; --delay: 50ms; }
-
 .divider {
   color: var(--muted);
   font-size: var(--title-divider-fallback, 0.76em);
@@ -84,21 +52,9 @@
   }
 }
 
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  :is(.hot, .cold):hover .particles i {
-    animation: scatter 540ms var(--ease-out) var(--delay) both;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .hot,
   .cold {
     transition: none;
   }
-}
-
-@keyframes scatter {
-  0% { opacity: 0; transform: translate(0, 0); }
-  18% { opacity: 0.95; }
-  100% { opacity: 0; transform: translate(var(--drift), var(--particle-travel)); }
 }

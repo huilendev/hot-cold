@@ -12,7 +12,7 @@
 }
 
 .round-background[data-temperature] {
-  background-color: color-mix(in srgb, var(--temperature) 1%, var(--paper));
+  background-color: color-mix(in srgb, var(--temperature) 6%, var(--paper));
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -22,11 +22,11 @@
 }
 
 .round-background:is([data-temperature="cold"], [data-temperature="freezing"]) {
-  --pattern-cold-color: color-mix(in srgb, var(--temperature) 16%, var(--paper));
+  --pattern-cold-color: color-mix(in srgb, var(--temperature) 25%, var(--paper));
 }
 
 .round-background:is([data-temperature="warm"], [data-temperature="hot"], [data-temperature="burning"]) {
-  --pattern-warm-color: color-mix(in srgb, var(--temperature) 16%, var(--paper));
+  --pattern-warm-color: color-mix(in srgb, var(--temperature) 25%, var(--paper));
 }
 
 .stage:has(.play) {
@@ -122,33 +122,6 @@
   }
 }
 
-@media (width < 48rem) {
-  .play {
-    --meter-width: 2.75rem;
-    width: min(43rem, 100% - var(--space-12));
-  }
-
-  .play-board {
-    grid-template-columns: var(--space-12) minmax(0, 1fr);
-    grid-template-areas: "meter photo" "meter chat";
-    min-block-size: 0;
-    gap: 0;
-  }
-
-  .play .round-side {
-    padding-block-start: var(--space-5);
-  }
-
-  .play .picture {
-    border-radius: var(--radius) var(--radius) 0 0;
-  }
-
-  .play-board > .thermo {
-    grid-area: meter;
-    inset-inline-start: 0;
-  }
-}
-
 .play .picture[data-won]::before {
   box-shadow: 0 0 0 2px var(--success);
   transition: box-shadow 220ms ease var(--win-fill-duration);
@@ -185,6 +158,69 @@
 @media (min-width: 80rem) {
   .round-header {
     --text-display: 5rem;
+  }
+}
+
+@media (width < 48rem) {
+  .stage:has(.play) {
+    height: auto;
+    grid-template-rows: auto minmax(min-content, 1fr);
+  }
+
+  .stage:has(.play) > .bar {
+    padding: var(--space-2) var(--space-2) 0;
+  }
+
+  .stage:has(.play) > .bar > .brand {
+    display: none;
+  }
+
+  .stage:has(.play) .bar-actions {
+    --text-body: 0.875rem;
+    gap: 0;
+  }
+
+  .stage:has(.play) .bar-actions > :is(button, a) {
+    padding-inline: var(--space-1);
+  }
+
+  .play {
+    --meter-extension: var(--space-2);
+    --meter-width: 2.75rem;
+    --turn-gap: var(--space-2);
+    display: grid;
+    grid-template-rows: auto minmax(min-content, 1fr);
+    width: min(43rem, 100% - var(--space-12), max(17rem, 50dvh + var(--space-12)));
+    padding-block: var(--space-2) calc(var(--meter-extension) + var(--space-2));
+  }
+
+  .round-header {
+    --text-display: clamp(var(--text-xl), 10vw, 3rem);
+    gap: var(--space-1);
+    margin-block-end: var(--space-3);
+  }
+
+  .play-board {
+    grid-template-columns: var(--space-12) minmax(0, 1fr);
+    grid-template-rows: auto minmax(min-content, 1fr);
+    grid-template-areas: "meter photo" "meter chat";
+    min-block-size: 0;
+    gap: var(--turn-gap) 0;
+  }
+
+  .play .picture {
+    align-self: start;
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+
+  .play-board > .thermo {
+    inset-inline-start: 0;
+  }
+}
+
+@media (width <= 22.5rem) {
+  .play .round-side {
+    --conversation-inset: var(--space-1);
   }
 }
 

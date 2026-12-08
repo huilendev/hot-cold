@@ -75,13 +75,13 @@ export default function Game() {
 
   useLayoutEffect(() => {
     const bar = header.current;
-    if (!drawer || !bar) return;
+    if (!bar) return;
     const measure = () => bar.style.setProperty("--help-header-height", `${bar.offsetHeight}px`);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(bar);
     return () => observer.disconnect();
-  }, [drawer]);
+  }, []);
 
   useEffect(() => {
     if (!drawer) return;
@@ -352,7 +352,6 @@ export default function Game() {
           rules={t.roundRules}
           activityTitle={t.activityTitle}
           title={t.howItWorks}
-          closeLabel={t.close}
           intro={t.howIntro}
           empty={t.noEvents}
           mockNote={api.mock ? t.mockNote : ""}
@@ -425,6 +424,16 @@ export default function Game() {
             recordedGuesses={recordedGuesses}
           />
           <div className="play-board">
+            <section className="picture" data-won={won || undefined}>
+              <MosaicView
+                key={roundId}
+                mosaic={mosaic}
+                photo={phase === "over" && reveal ? img(reveal.target.url) : undefined}
+                label={reveal?.answer ? t.answerWas(reveal.answer) : t.mosaicLabel}
+              />
+              {won && <WinConfetti key={`confetti-${roundId}`} />}
+            </section>
+
             <div className="round-side">
               <RoundChat
                 key={roundId}
@@ -493,16 +502,6 @@ export default function Game() {
                 )}
               </div>
             </div>
-
-            <section className="picture" data-won={won || undefined}>
-              <MosaicView
-                key={roundId}
-                mosaic={mosaic}
-                photo={phase === "over" && reveal ? img(reveal.target.url) : undefined}
-                label={reveal?.answer ? t.answerWas(reveal.answer) : t.mosaicLabel}
-              />
-              {won && <WinConfetti key={`confetti-${roundId}`} />}
-            </section>
 
             <Thermometer
               key={`meter-${roundId}`}

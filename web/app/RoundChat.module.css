@@ -54,10 +54,6 @@
   .transcript > [data-earlier]:hover { opacity: .9; }
 }
 
-@media (width < 48rem) {
-  .chat { block-size: clamp(16.5rem, 43svh, 23.5rem); }
-}
-
 .player {
   display: grid;
   grid-template-areas: "sender" "message";
@@ -266,6 +262,7 @@
 
   .actions > button {
     --button-padding-inline: 0;
+    --button-text-size: clamp(0.5625rem, 4.7cqi, var(--text-xs));
   }
 }
 
@@ -310,6 +307,30 @@
 @container round-conversation (width >= 34.5rem) {
   .speaker {
     font-size: var(--text-heading);
+  }
+}
+
+@media (width < 48rem) {
+  .chat {
+    min-block-size: 10rem;
+  }
+
+  .form {
+    gap: var(--space-2);
+  }
+
+  .composer {
+    --speech-height: var(--space-12);
+  }
+
+  .actions > button > :first-child {
+    white-space: nowrap;
+  }
+}
+
+@media (width <= 22.5rem) {
+  .chat {
+    min-block-size: 8.5rem;
   }
 }
 

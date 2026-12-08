@@ -205,6 +205,13 @@
   transform: none;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  :global(.bar-actions) .tertiary:hover:not(:disabled, [aria-expanded="true"]) {
+    --button-fill: var(--surface-depth);
+    --button-color: var(--ink);
+  }
+}
+
 .tertiary.helpToggle {
   gap: var(--space-2);
 }
@@ -216,6 +223,17 @@
   border: 1px solid currentColor;
   border-radius: 2px;
   box-shadow: inset -0.24em 0 currentColor;
+}
+
+@media (width <= 22.5rem) {
+  .tertiary.helpToggle {
+    inline-size: 2.75rem;
+  }
+
+  .tertiary.helpToggle .content {
+    position: absolute;
+    clip-path: inset(50%);
+  }
 }
 
 .secondary.large,

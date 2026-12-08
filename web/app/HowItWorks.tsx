@@ -70,14 +70,21 @@ function Turn({ e, cont, gameName, noModel, thoughtFor, closest, hidePhotos }: {
     <article className={styles.turn} data-model={e.model}>
       {!cont && <Avatar model={e.model} />}
       <div className={styles.turnBody}>
-        {(!cont || (e.ms > 0 && !e.thinking)) && (
+        {!cont && (
           <header className={styles.turnHeader}>
-            {!cont && <strong>{name}</strong>}
-            {!cont && e.model === "system" && <span className={styles.muted}>{noModel}</span>}
-            {e.ms > 0 && !e.thinking && <span className={styles.turnTime}>{seconds(e.ms)}</span>}
+            <strong>{name}</strong>
+            {e.model === "system" && <span className={styles.muted}>{noModel}</span>}
           </header>
         )}
-        <p>{e.detail}</p>
+        <p>
+          {e.detail}
+          {e.ms > 0 && !e.thinking && (
+            <>
+              {"\u00a0"}
+              <span className={styles.turnTime}>{seconds(e.ms)}</span>
+            </>
+          )}
+        </p>
         {e.thinking && (
           <details className={styles.thinking}>
             <summary>{thoughtFor(seconds(e.ms))}</summary>
@@ -114,7 +121,6 @@ export default function HowItWorks({
   onClose,
   groups,
   title,
-  closeLabel,
   rules,
   activityTitle,
   intro,
@@ -131,7 +137,6 @@ export default function HowItWorks({
   onClose: () => void;
   groups: LoggedGroup[];
   title: string;
-  closeLabel: string;
   rules: string[];
   activityTitle: string;
   intro: string[];
@@ -144,14 +149,13 @@ export default function HowItWorks({
   closest: string;
   photoChoices?: PhotoChoices;
 }) {
-  const closeButton = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const opener = document.activeElement;
     const panel = drawer.current;
-    closeButton.current?.focus({ preventScroll: true });
+    panel?.focus({ preventScroll: true });
 
     return () => {
       if (
@@ -190,20 +194,18 @@ export default function HowItWorks({
         ref={drawer}
         className={styles.drawer}
         aria-labelledby="how-title"
+        tabIndex={-1}
         inert={!open}
       >
         <header className={styles.header}>
           <h2 id="how-title">{title}</h2>
-          <Button variant="tertiary" ref={closeButton} onClick={onClose}>
-            {closeLabel}
-          </Button>
         </header>
 
         <div className={styles.content}>
           {photoChoices && photoChoices.photos.length > 0 && (
             <section className={styles.section} aria-labelledby="photo-choices-title">
               <h3 id="photo-choices-title">{photoChoices.title}</h3>
-              <p className={styles.muted}>{photoChoices.note}</p>
+              <p>{photoChoices.note}</p>
               <ul className={styles.photos} role="list">
                 {photoChoices.photos.map((photo, index) => (
                   <li key={photo.id}>
@@ -232,7 +234,7 @@ export default function HowItWorks({
           {(intro.length > 0 || mockNote) && (
             <div className={styles.intro}>
               {intro.map((p) => <p key={p}>{p}</p>)}
-              {mockNote && <p>{mockNote}</p>}
+              {mockNote && <p className={styles.muted}>{mockNote}</p>}
             </div>
           )}
 

@@ -30,11 +30,6 @@ function TitleWord({ word, tone, interactive }: {
       data-home-tone={interactive ? tone : undefined}
     >
       {word}
-      {interactive && (
-        <span className={styles.particles} aria-hidden="true">
-          <i /><i /><i /><i /><i />
-        </span>
-      )}
     </span>
   );
 }

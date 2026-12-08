@@ -82,7 +82,6 @@ type Strings = {
   lives: string;
   howItWorks: string;
   activityTitle: string;
-  close: string;
   howIntro: string[];
   noEvents: string;
   revealWon: (n: number) => string;
@@ -170,7 +169,6 @@ const en: Strings = {
   lives: "Lives",
   howItWorks: "How it works",
   activityTitle: "Round activity",
-  close: "Close",
   howIntro: [
     `Clipstral ranks photos for each guess. The higher the hidden photo ranks, the hotter your reading on the ${TEMPERATURE_STEPS}-step thermometer.`,
     "Mistral Large 4 helps check whether you named the subject and writes Le Chonk’s clues. Its reasoning appears in the log with the answer masked during the round.",
@@ -225,7 +223,7 @@ const fr: Strings = {
   hint: (n) => `Demander un indice à Le Chonk (encore ${n})`,
   hintsTitle: "Les indices de Le Chonk",
   hintLabel: (n) => `Indice ${n}`,
-  giveUp: "J'abandonne",
+  giveUp: "Abandon",
   tryThese: "Commence large. C'est…",
   suggestions: ["un animal", "de la nourriture", "une plante", "un objet", "un véhicule", "un lieu"],
   answerWas: (a) => `C'était : ${a}.`,
@@ -261,7 +259,6 @@ const fr: Strings = {
   lives: "Vies",
   howItWorks: "Comment ça marche",
   activityTitle: "Journal de la partie",
-  close: "Fermer",
   howIntro: [
     `Clipstral classe les photos à chaque essai. Mieux la photo cachée est classée, plus tu montes sur le thermomètre à ${TEMPERATURE_STEPS} niveaux.`,
     "Mistral Large 4 aide à vérifier si tu as nommé le sujet et rédige les indices de Le Chonk. Son raisonnement apparaît dans le journal, avec la réponse masquée pendant la partie.",
