@@ -1,0 +1,144 @@
+/* The containing decorative wrapper positions the layer behind the interface. */
+.layer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.field {
+  --pixel-gutter-default: var(--space-3);
+  --pixel-gutter-outer: var(--space-4);
+  --pixel-gutter-inner: var(--space-2);
+  position: absolute;
+  inset: 0;
+  color: var(--ambient-color, var(--ink));
+}
+
+.pixel {
+  --pixel-gutter: var(--pixel-gutter-default);
+  --unit: var(--pixel-size, 3px);
+  --back: calc(-1 * var(--unit));
+  position: absolute;
+  inset-block-start: var(--pixel-top);
+  inset-inline-start: var(--pixel-gutter);
+  inline-size: var(--unit);
+  aspect-ratio: 1;
+  background: currentColor;
+  opacity: var(--pixel-opacity, 0.24);
+  box-shadow: var(--unit) 0, var(--back) 0, 0 var(--unit), 0 var(--back);
+}
+
+/* Add whole cells for each sparkle frame so the tips keep square edges. */
+.pixel::before,
+.pixel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.pixel::before {
+  --tip: calc(2 * var(--unit));
+  --tail: calc(2 * var(--back));
+  box-shadow: var(--tip) 0, var(--tail) 0, 0 var(--tip), 0 var(--tail);
+}
+
+.pixel::after {
+  --tip: calc(3 * var(--unit));
+  --tail: calc(3 * var(--back));
+  box-shadow: 0 var(--tip), 0 var(--tail),
+    var(--unit) var(--unit), var(--unit) var(--back),
+    var(--back) var(--unit), var(--back) var(--back);
+  opacity: 0.65;
+}
+
+.pixel:nth-child(even) {
+  inset-inline: auto var(--pixel-gutter);
+}
+
+.pixel:nth-child(3n + 1) {
+  --pixel-gutter: var(--pixel-gutter-outer);
+  --pixel-size: 4px;
+  --pixel-opacity: 0.19;
+}
+
+.pixel:nth-child(3n + 2) {
+  --pixel-gutter: var(--pixel-gutter-inner);
+  --pixel-size: 2px;
+  --pixel-opacity: 0.29;
+}
+
+.pixel:nth-child(1) { --pixel-top: 17%; --drift-x: 3px; --drift-time: 13s; --drift-delay: -3s; }
+.pixel:nth-child(2) { --pixel-top: 23%; --drift-x: -2px; --drift-time: 17s; --drift-delay: -7s; }
+.pixel:nth-child(3) { --pixel-top: 44%; --drift-x: -3px; --drift-time: 11s; --drift-delay: -8s; }
+.pixel:nth-child(4) { --pixel-top: 57%; --drift-x: 2px; --drift-time: 16s; --drift-delay: -5s; }
+.pixel:nth-child(5) { --pixel-top: 83%; --drift-x: 2px; --drift-time: 15s; --drift-delay: -11s; }
+.pixel:nth-child(6) { --pixel-top: 77%; --drift-x: -3px; --drift-time: 14s; --drift-delay: -4s; }
+.pixel:nth-child(7) { --pixel-top: 66%; --drift-x: 4px; --drift-time: 17s; --drift-delay: -12s; }
+.pixel:nth-child(8) { --pixel-top: 37%; --drift-x: 3px; --drift-time: 13s; --drift-delay: -8s; }
+.pixel:nth-child(9) { --pixel-top: 31%; --drift-x: 2px; --drift-time: 14s; --drift-delay: -2s; }
+.pixel:nth-child(10) { --pixel-top: 89%; --drift-x: -3px; --drift-time: 15s; --drift-delay: -5s; }
+
+@media (min-width: 48rem) {
+  .field {
+    --pixel-gutter-inner: var(--space-3);
+  }
+
+  .pixel:nth-child(1) { --pixel-top: 10%; --pixel-gutter: 18%; }
+  .pixel:nth-child(2) { --pixel-top: 14%; --pixel-gutter: 29%; }
+  .pixel:nth-child(5) { --pixel-top: 88%; --pixel-gutter: 32%; }
+  .pixel:nth-child(10) { --pixel-top: 94%; --pixel-gutter: 17%; }
+}
+
+@media (min-width: 80rem) {
+  .field {
+    --pixel-gutter-default: var(--space-4);
+    --pixel-gutter-outer: var(--space-6);
+  }
+}
+
+@media (max-width: 47.99rem) {
+  .pixel:nth-child(n + 7) {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .field {
+    transform: translate(var(--ambient-x, 0px), var(--ambient-y, 0px));
+    transition: transform 1600ms ease-in-out, color 1000ms ease;
+  }
+
+  .pixel {
+    animation: hop calc(var(--drift-time) / 2) step-end var(--drift-delay) infinite;
+  }
+
+  .pixel::before,
+  .pixel::after {
+    animation: twinkle calc(var(--drift-time) / 2) step-end var(--drift-delay) infinite;
+  }
+
+  .pixel::after {
+    animation-delay: calc(var(--drift-delay) + 120ms);
+  }
+
+  @keyframes hop {
+    0%, 79%, 100% { transform: none; }
+    64% { transform: translate(0, var(--back)); }
+    68% { transform: translate(var(--drift-x), calc(-2 * var(--unit))); }
+    74% { transform: translate(var(--drift-x), var(--back)); }
+  }
+
+  @keyframes twinkle {
+    0%, 76%, 100% { opacity: 0; }
+    46% { opacity: 0.4; }
+    60% { opacity: 1; }
+    71% { opacity: 0.6; }
+  }
+}
+
+@media (forced-colors: active) {
+  .layer {
+    display: none;
+  }
+}

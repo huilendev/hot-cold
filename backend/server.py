@@ -446,7 +446,7 @@ def redact(text: str, m: dict) -> str:
 
 
 def shape_clue(answer: str, lang: str) -> str:
-    """'Two words, the first starts with R': the last hint, computed so it's always right."""
+    """A fallback hint based on the answer's word count and first letter."""
     parts = answer.split()
     if not parts:
         return ""
@@ -484,10 +484,13 @@ class Round:
     won: bool = False
     gave_up: bool = False
     created: float = field(default_factory=time.time)
+    max_guesses: int = MAX_GUESSES
+    max_hints: int = MAX_HINTS
+    action_lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     @property
     def over(self) -> bool:
-        return self.won or self.gave_up or len(self.guesses) >= MAX_GUESSES
+        return self.won or self.gave_up or len(self.guesses) >= self.max_guesses
 
     @property
     def best_label(self) -> str:
@@ -539,19 +542,6 @@ FALLBACK = {
     },
 }
 
-# Hints go from vague to clear, one fact each. The start of the round gives only the category.
-HINT_STEPS = [
-    "Give hint 1 of 3, a vague one: only where it lives, where it's usually found or when people use it. "
-    "Not what it does, not how it looks. Example for a crab: \"It lives near the sea.\"",
-    "Give hint 2 of 3, clearer: one thing it does or what it's used for. Just one, not two. "
-    "Example for a crab: \"It walks sideways.\"",
-    "Give hint 3 of 3, the strongest: say exactly this sentence and nothing else: \"{shape}\"",
-]
-FALLBACK_HINTS = {
-    "en": ["Think about what it's used for.", "It's {category}. Say it the way you'd say it to a friend.", "{shape}"],
-    "fr": ["Pense à quoi ça sert.", "C'est {category}. Dis-le comme tu le dirais à un ami.", "{shape}"],
-}
-
 
 def chonk_line(r: Round, moment: str) -> tuple[str, list[dict]]:
     system = SYSTEM.format(total=f"{TOTAL:,}", language=LANG_NAME[r.lang])
@@ -577,8 +567,8 @@ def chonk_line(r: Round, moment: str) -> tuple[str, list[dict]]:
         line = (L(r.lang, f"I hid a photo of {of[0]}. What is it?", f"J'ai caché une photo {of[1]}. C'est quoi ?") if of
                 else L(r.lang, "I hid a photo. What is it?", "J'ai caché une photo. C'est quoi ?"))
         return line, [ev("system", "intro",
-                         L(r.lang, "Le Chonk's first line only says the category. Hints come from Mistral Large 4 when you ask",
-                           "La première phrase de Le Chonk dit seulement la catégorie. Les indices viennent de Mistral Large 4 quand tu les demandes"),
+                         L(r.lang, "Le Chonk's first line only says the category. Mistral Large 4 writes the hint when you ask",
+                           "La première phrase de Le Chonk dit seulement la catégorie. Mistral Large 4 écrit l'indice quand tu le demandes"),
                          0, output=line)]
     if moment == "guess":
         last = r.guesses[-1]
@@ -594,9 +584,10 @@ def chonk_line(r: Round, moment: str) -> tuple[str, list[dict]]:
                           + (" They're stuck: give a clear riddle about what it's used for or how people live with it." if late else ""))
         detail = L(r.lang, "Le Chonk compared your guess with the answer", "Le Chonk a comparé ta réponse avec la solution")
     elif moment == "hint":
-        user = context + HINT_STEPS[min(len(r.hints), MAX_HINTS - 1)].format(shape=shape_clue(core, r.lang))
-        detail = L(r.lang, f"Le Chonk read the answer and wrote hint {len(r.hints) + 1} of {MAX_HINTS}",
-                   f"Le Chonk a lu la réponse et a écrit l'indice {len(r.hints) + 1} sur {MAX_HINTS}")
+        user = context + ("Give one useful fact about what it does, what it's used for, or where it lives. "
+                          "For a crab: ‘It walks sideways.’")
+        detail = L(r.lang, "Le Chonk read the answer and wrote a hint",
+                   "Le Chonk a lu la réponse et a écrit un indice")
     else:
         result = "won" if r.won else ("gave up" if r.gave_up else "ran out of guesses")
         user = context + (f"The round is over: the player {result}. Now you may say what it was. "
@@ -608,9 +599,7 @@ def chonk_line(r: Round, moment: str) -> tuple[str, list[dict]]:
     if moment == "intro" and category:
         fallback = L(r.lang, f"I hid a photo. It's {category}.", f"J'ai caché une photo. C'est {category}.")
     if moment == "hint" and answer:
-        step = FALLBACK_HINTS[r.lang][min(len(r.hints), MAX_HINTS - 1)]
-        fallback = step.format(category=category or L(r.lang, "something everyday", "un objet du quotidien"),
-                               shape=shape_clue(core, r.lang))
+        fallback = shape_clue(core, r.lang) or fallback
     fallback_detail = L(r.lang, "Mistral Large 4 didn't answer in time, so Le Chonk used a prewritten line",
                         "Mistral Large 4 n'a pas répondu à temps, alors Le Chonk a utilisé une phrase toute prête")
     if not MISTRAL_API_KEY:
@@ -714,7 +703,7 @@ def new_round(body: RoundIn) -> dict:
                                f"A choisi au hasard une des {n(len(TARGETS.get(lang) or []), lang)} photos qui peuvent être cachées"), 0),
         pixel_event(mosaic, pixel_ms, lang),
     ]
-    return {"round_id": rid, "total": TOTAL, "max_guesses": MAX_GUESSES, "max_hints": MAX_HINTS, "win_rank": WIN_RANK,
+    return {"round_id": rid, "total": TOTAL, "max_guesses": r.max_guesses, "max_hints": r.max_hints, "win_rank": WIN_RANK,
             "intro": line, "mosaic": mosaic, "events": game + events}
 
 
@@ -730,6 +719,11 @@ def pixel_event(mosaic: dict, ms: int, lang: str, sharper: bool = False) -> dict
 @app.post("/api/guess")
 def guess(body: GuessIn) -> dict:
     r = get_round(body.round_id)
+    with r.action_lock:
+        return score_guess(r, body)
+
+
+def score_guess(r: Round, body: GuessIn) -> dict:
     if r.over:
         raise HTTPException(409, "This round is over.")
     exclude = None
@@ -788,7 +782,7 @@ def guess(body: GuessIn) -> dict:
     pixel_ms = max(1, round((time.perf_counter() - t3) * 1000))
     return {
         "guess_number": len(r.guesses),
-        "guesses_left": MAX_GUESSES - len(r.guesses),
+        "guesses_left": r.max_guesses - len(r.guesses),
         "rank": rank,
         "best_rank": min(g["rank"] for g in r.guesses),
         "total": TOTAL,
@@ -819,7 +813,8 @@ def guess(body: GuessIn) -> dict:
 @app.post("/api/give-up")
 def give_up(body: ChonkIn) -> dict:
     r = get_round(body.round_id)
-    r.gave_up = True
+    with r.action_lock:
+        r.gave_up = True
     return {"ok": True}
 
 
@@ -829,12 +824,17 @@ def chonk(body: ChonkIn) -> dict:
     moment = body.moment if body.moment in ("guess", "hint", "end") else "guess"
     if moment == "guess" and not r.guesses:
         moment = "intro"
-    if moment == "hint" and len(r.hints) >= MAX_HINTS:
-        raise HTTPException(409, "No hints left.")
-    line, events = chonk_line(r, moment)
     if moment == "hint":
-        r.hints.append(line)
-    return {"line": line, "events": events, "hints_left": MAX_HINTS - len(r.hints)}
+        with r.action_lock:
+            if r.over:
+                raise HTTPException(409, "This round is over.")
+            if len(r.hints) >= r.max_hints:
+                raise HTTPException(409, "No hints left.")
+            line, events = chonk_line(r, moment)
+            r.hints.append(line)
+    else:
+        line, events = chonk_line(r, moment)
+    return {"line": line, "events": events, "hints_left": r.max_hints - len(r.hints)}
 
 
 @app.get("/api/reveal")
@@ -851,7 +851,7 @@ def reveal(round_id: str) -> dict:
         "won": r.won,
         "answer": answer_of(META[r.target], r.lang),
         "hints_used": len(r.hints),
-        "share": f"Hot / Cold · {score}/{MAX_GUESSES}{hints}\n" + "".join(squares[g["label"]] for g in r.guesses),
+        "share": f"Hot / Cold · {score}/{r.max_guesses}{hints}\n" + "".join(squares[g["label"]] for g in r.guesses),
         "events": reveal_events(r),
     }
 

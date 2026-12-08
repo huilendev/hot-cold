@@ -10,7 +10,7 @@ The contract between the web UI (`web/`, built with Claude, deployed on Vercel f
 ## Game rules (shared by both sides)
 
 - One hidden target image in a bank of `total` images.
-- The player has `max_guesses` guesses (default 8). Each guess is a phrase in any language.
+- The player has up to five guesses and one optional hint per new round. Each guess is a phrase in any language or a photo.
 - A guess is scored by the **rank** of the target among all bank images for that phrase (1 = best).
 - The player wins when a guess puts the target in the top `win_rank` (8). The round ends on a win or when guesses run out.
 - Hidden photos are chosen so a simple answer finds them: Mistral Large 4 keeps photos with one clear everyday subject and writes a 1–3 word answer in English and French ("bouquet de fleurs"); Clipstral must rank the photo in the top 4 for that answer. `targets.json` is `{"version": 3, "en": [ids], "fr": [ids]}`; a language missing from an older bank uses the English list, and Le Chonk writes its French names when the round starts.
@@ -104,7 +104,8 @@ Response:
 {
   "round_id": "r_8f3c…",
   "total": 5000,
-  "max_guesses": 8,
+  "max_guesses": 5,
+  "max_hints": 1,
   "intro": "Escondí una foto entre 5.000. Describímela.",
   "mosaic": { "cols": 4, "rows": 3, "colors": ["#c4001d", "…"] },
   "events": [{ "model": "mistral-large-4", "step": "write_line", "detail": "Le Chonk wrote the intro line", "ms": 812 }]
@@ -130,7 +131,7 @@ Response:
 ```json
 {
   "guess_number": 3,
-  "guesses_left": 5,
+  "guesses_left": 2,
   "rank": 38,
   "best_rank": 38,
   "total": 5000,
@@ -159,11 +160,13 @@ Request:
 { "round_id": "r_8f3c…", "moment": "guess" }
 ```
 `moment`: `"guess"` (react to the last guess), `"hint"` (player asked for help), `"end"` (round over: Large 4 sees the target image and comments on the player's guesses).
+Asking for a hint uses the round's hint allowance. A further hint request returns `409`.
 
 Response:
 ```json
 {
   "line": "¿Playa? Tibio. Pero el sol no está donde pensás.",
+  "hints_left": 1,
   "events": [{ "model": "mistral-large-4", "step": "write_line", "detail": "Le Chonk read your guesses and wrote a line", "ms": 950 }]
 }
 ```
@@ -184,7 +187,7 @@ Only after the round is over (`409` otherwise).
   "guesses": [{ "text": "una playa", "rank": 1240, "label": "cold" }],
   "won": true,
   "answer": "ramo de flores",
-  "share": "Hot / Cold · 4/8\n🟦🟨🟧🟥",
+  "share": "Hot / Cold · 4/5\n🟦🟨🟧🟥",
   "events": []
 }
 ```

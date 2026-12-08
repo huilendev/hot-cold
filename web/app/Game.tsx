@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { api, img } from "@/lib/api";
 import { heatFromRank, temperatureStep } from "@/lib/heat";
 import { STRINGS } from "@/lib/i18n";
+import { MAX_ROUND_GUESSES, MAX_ROUND_HINTS } from "@/lib/types";
 import type { GameEvent, GuessResponse, Health, Image, Lang, Mosaic, RevealResponse } from "@/lib/types";
 import Button from "./Button";
 import buttonStyles from "./button.module.css";
@@ -21,7 +22,7 @@ import WinConfetti from "./WinConfetti";
 type Phase = "start" | "playing" | "over";
 type PendingAction = "guess" | "give-up" | "reveal";
 type Guess = RevealResponse["guesses"][number] & { step: number };
-type Ending = { group: string; exchangeId: number; gaveUp?: boolean };
+type Ending = { group: string; exchangeId: number; reason?: "give-up" | "legacy-exhaustion"; closed?: boolean; needsRetry?: boolean };
 
 // Start the request immediately, but give a fast response one readable thinking beat.
 async function withThinkingBeat<T>(request: Promise<T>): Promise<T> {
@@ -46,7 +47,7 @@ export default function Game() {
   const [starting, setStarting] = useState(false);
   const [roundId, setRoundId] = useState("");
   const [total, setTotal] = useState(0);
-  const [maxGuesses, setMaxGuesses] = useState(8);
+  const [maxGuesses, setMaxGuesses] = useState(0);
   const [guesses, setGuesses] = useState<Guess[]>([]);
   const [last, setLast] = useState<GuessResponse | null>(null);
   const [mosaic, setMosaic] = useState<Mosaic | null>(null);
@@ -54,7 +55,7 @@ export default function Game() {
   const [thinking, setThinking] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [text, setText] = useState("");
-  const [hintsLeft, setHintsLeft] = useState(3);
+  const [hintsLeft, setHintsLeft] = useState(0);
   const [hintCount, setHintCount] = useState(0);
   const [reveal, setReveal] = useState<RevealResponse | null>(null);
   const [ending, setEnding] = useState<Ending | null>(null);
@@ -65,34 +66,16 @@ export default function Game() {
 
   const t = STRINGS[lang];
   const exchangeId = useRef(0);
-  const header = useRef<HTMLElement>(null);
-  const closeDrawer = useCallback(() => setDrawer(false), []);
+  const helpTrigger = useRef<HTMLButtonElement>(null);
+  const closeDrawer = useCallback(() => {
+    flushSync(() => setDrawer(false));
+    helpTrigger.current?.focus({ preventScroll: true });
+  }, []);
 
   function toggleHelp() {
     if (phase === "start") setHomeHelpOpen((open) => !open);
     else setDrawer((open) => !open);
   }
-
-  useLayoutEffect(() => {
-    const bar = header.current;
-    if (!bar) return;
-    const measure = () => bar.style.setProperty("--help-header-height", `${bar.offsetHeight}px`);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(bar);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!drawer) return;
-    function dismissOutside(event: PointerEvent) {
-      if (event.target instanceof Element && !event.target.closest('#how, [aria-controls="how"]')) {
-        setDrawer(false);
-      }
-    }
-    document.addEventListener("pointerdown", dismissOutside, true);
-    return () => document.removeEventListener("pointerdown", dismissOutside, true);
-  }, [drawer]);
 
   const [health, setHealth] = useState<Health | null>(null);
 
@@ -103,23 +86,26 @@ export default function Game() {
   // While the backend builds its photo bank (first start in the cloud), show its progress.
   useEffect(() => {
     let stop = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
       try {
         const h = await api.health();
         if (stop) return;
         setHealth(h);
-        if (!h.ready) setTimeout(poll, 10000);
+        if (h.ready) return;
       } catch {
-        if (!stop) setTimeout(poll, 10000);
+        if (stop) return;
+        setHealth(null);
       }
+      retry = setTimeout(poll, 10000);
     };
     void poll();
     return () => {
       stop = true;
+      clearTimeout(retry);
     };
   }, []);
   const preparing = health !== null && !health.ready;
-  const preparingPhotoBank = preparing && !health.status.startsWith("Failed");
 
   const playing = phase === "playing" || phase === "over";
   const busy = pendingAction !== null;
@@ -138,12 +124,12 @@ export default function Game() {
     });
   }, []);
 
-  // The How it works panel reads like a chat: each player action, then every model turn it triggered, oldest first.
+  // Group each player action with the model events it triggered.
   const logEvents = useCallback((title: string, events: GameEvent[]) => {
     if (!events?.length) return;
     setLog((p) => {
       const lastGroup = p[p.length - 1];
-      if (lastGroup?.title === title) return [...p.slice(0, -1), { ...lastGroup, events: [...lastGroup.events, ...events] }];
+      if (!lastGroup?.setup && lastGroup?.title === title) return [...p.slice(0, -1), { ...lastGroup, events: [...lastGroup.events, ...events] }];
       return [...p, { id: `${Date.now()}-${Math.random()}`, title, events }];
     });
   }, []);
@@ -159,6 +145,7 @@ export default function Game() {
         const res = await (hint ? withThinkingBeat(request) : request);
         if (mine !== chonkSeq.current) return;
         if (hint) {
+          setHintsLeft((n) => Math.max(0, Math.min(n - 1, res.hints_left ?? n)));
           const line = res.line.trim();
           if (!line) {
             addMessage(hint.exchangeId, { kind: "error", text: t.error });
@@ -166,8 +153,6 @@ export default function Game() {
           }
           addMessage(hint.exchangeId, { kind: "chonk", text: line, label: t.hintLabel(hint.number) });
           setHintCount(hint.number);
-          if (typeof res.hints_left === "number") setHintsLeft(res.hints_left);
-          else setHintsLeft((n) => n - 1);
         }
         logEvents(group, res.events);
       } catch {
@@ -189,23 +174,22 @@ export default function Game() {
         chonkSeq.current++;
         setRoundId(r.round_id);
         setTotal(r.total);
-        setMaxGuesses(r.max_guesses);
+        setMaxGuesses(Math.min(r.max_guesses, MAX_ROUND_GUESSES));
         setGuesses([]);
         setLast(null);
         setReveal(null);
         setEnding(null);
         setThinking(false);
         setHintCount(0);
-        setHintsLeft(r.max_hints ?? 3);
+        setHintsLeft(Math.min(r.max_hints ?? MAX_ROUND_HINTS, MAX_ROUND_HINTS));
         setText("");
         setHomeHelpOpen(false);
         setDrawer(false);
-        setLog([]);
+        setLog(r.events?.length ? [{ id: r.round_id, title: t.turnRound, events: r.events, setup: true }] : []);
         setMosaic(r.mosaic ?? null);
         setExchanges([{ id: ++exchangeId.current, lang, messages: [{ kind: "chonk", text: r.intro }] }]);
         setPhase("playing");
         setStarting(false);
-        logEvents(t.turnRound, r.events);
       };
 
       if (phase === "start") switchView(enterRound);
@@ -219,22 +203,30 @@ export default function Game() {
 
   async function finish(result: Ending) {
     setEnding(result);
-    setPendingAction("reveal");
+    setPendingAction(result.reason === "give-up" && !result.closed ? "give-up" : "reveal");
     try {
+      if (result.reason && !result.closed) {
+        // Older servers require the round to be closed before they allow a reveal.
+        await api.giveUp(roundId);
+        setEnding({ ...result, closed: true });
+        setPendingAction("reveal");
+      }
       const rev = await api.reveal(roundId);
       setReveal(rev);
       setPhase("over");
       setEnding(null);
       addMessage(result.exchangeId, {
         kind: "chonk",
-        text: rev.won ? t.revealWon(rev.guesses.length) : result.gaveUp ? t.revealGaveUp : t.revealLost,
+        text: rev.won ? t.revealWon(rev.guesses.length) : result.reason === "give-up" ? t.revealGaveUp : t.revealLost,
         detail: rev.answer ? t.answerWas(rev.answer) : undefined,
         tone: rev.won ? "found" : undefined,
+        expression: rev.won ? undefined : "sad",
       });
       // The result is immediate. The optional model turn can arrive in the log afterwards.
       logEvents(result.group, rev.events);
-      void askChonk(roundId, result.group);
+      if (result.reason !== "legacy-exhaustion") void askChonk(roundId, result.group);
     } catch {
+      setEnding((active) => active && { ...active, needsRetry: true });
       addMessage(result.exchangeId, { kind: "error", text: t.error });
     } finally {
       setPendingAction(null);
@@ -258,14 +250,6 @@ export default function Game() {
       setLast(g);
       if (g.mosaic) setMosaic(g.mosaic);
       const score = { rank: g.rank, label: g.label, step: temperatureStep(g.heat, g.label) };
-      const previous = guesses.at(-1);
-      const trend = !previous ? "first" : score.step > previous.step ? "warmer" : score.step < previous.step ? "colder" : "same";
-      addMessage(id, {
-        kind: "chonk",
-        text: t.guessFeedback(score.label, trend, previous?.label !== score.label),
-        reading: t.temperatureReading(score.label, score.step),
-        tone: score.label,
-      });
       setGuesses((p) => [
         ...p,
         photo
@@ -274,6 +258,17 @@ export default function Game() {
       ]);
       logEvents(shown, g.events);
       if (g.over) await finish({ group: shown, exchangeId: id });
+      else if (g.guess_number >= maxGuesses) await finish({ group: shown, exchangeId: id, reason: "legacy-exhaustion" });
+      else {
+        const previous = guesses.at(-1);
+        const trend = !previous ? "first" : score.step > previous.step ? "warmer" : score.step < previous.step ? "colder" : "same";
+        addMessage(id, {
+          kind: "chonk",
+          text: t.guessFeedback(score.label, trend, previous?.label !== score.label),
+          reading: t.temperatureReading(score.label, score.step),
+          tone: score.label,
+        });
+      }
     } catch {
       addMessage(id, { kind: "error", text: t.error });
       if (!photo) setText(phrase);
@@ -292,16 +287,8 @@ export default function Game() {
 
   async function giveUp() {
     if (busy || thinking || ending !== null) return;
-    setPendingAction("give-up");
     const id = beginExchange({ kind: "player", text: t.turnGiveUp });
-    try {
-      await api.giveUp(roundId);
-      await finish({ group: t.turnGiveUp, exchangeId: id, gaveUp: true });
-    } catch {
-      addMessage(id, { kind: "error", text: t.error });
-    } finally {
-      setPendingAction(null);
-    }
+    await finish({ group: t.turnGiveUp, exchangeId: id, reason: "give-up" });
   }
 
   const recordedGuesses: Guess[] = reveal?.guesses.map((guess, index) => {
@@ -312,66 +299,62 @@ export default function Game() {
     return { ...guess, step };
   }) ?? guesses;
   const current = recordedGuesses.at(-1);
+  const previous = recordedGuesses.at(-2);
   const step = current?.step ?? 0;
   const won = last?.won === true || reveal?.won === true;
-  const best = recordedGuesses.reduce((high, guess) => Math.max(high, guess.step), 0);
   const chatStatus = thinking ? t.thinking : pendingAction === "guess" ? t.guessing
     : pendingAction === "give-up" ? t.endingRound : pendingAction === "reveal" ? t.revealing : undefined;
-  const remaining = Math.max(0, Math.min(maxGuesses, reveal
-    ? maxGuesses - reveal.guesses.length
-    : last?.guesses_left ?? maxGuesses));
+  const guessCount = reveal?.guesses.length ?? last?.guess_number ?? 0;
+  const remaining = Math.max(0, Math.min(maxGuesses - guessCount, last?.guesses_left ?? maxGuesses));
+  const canReplay = phase === "over" && reveal !== null;
+  const retryEnding = ending?.needsRetry ? ending : null;
+  const showTerminal = canReplay || retryEnding !== null;
 
   return (
-    <div className="stage" data-title-screen={phase === "start" || undefined} lang={lang} onKeyDown={(event) => {
+    <div className="stage" data-title-screen={phase === "start" || undefined} data-sidebar-open={drawer || undefined} lang={lang} onKeyDown={(event) => {
       if (homeHelpOpen && event.key === "Escape") setHomeHelpOpen(false);
     }}>
       <GameBackground playing={playing} temperature={current?.label} />
-      <header ref={header} className="bar">
+      <header className="bar" inert={drawer}>
         <span className="brand">{t.title}</span>
         <nav className="bar-actions">
           <a className={`${buttonStyles.button} ${buttonStyles.tertiary}`} href="https://huggingface.co/mistralai/spaces" target="_blank" rel="noopener noreferrer">
             Hugging Face
           </a>
-          <Button variant="tertiary" onClick={() => setLang(lang === "en" ? "fr" : "en")} lang={lang === "en" ? "fr" : "en"}>
-            {t.lang}
-          </Button>
+          <div className={buttonStyles.languageSwitch} role="group" aria-label={t.language}>
+            <Button
+              variant="tertiary"
+              className={buttonStyles.languageSegment}
+              lang="en"
+              aria-label="English"
+              aria-pressed={lang === "en"}
+              onClick={() => setLang("en")}
+            >
+              EN
+            </Button>
+            <Button
+              variant="tertiary"
+              className={buttonStyles.languageSegment}
+              lang="fr"
+              aria-label="Français"
+              aria-pressed={lang === "fr"}
+              onClick={() => setLang("fr")}
+            >
+              FR
+            </Button>
+          </div>
           <Button
+            ref={helpTrigger}
             variant="tertiary"
             className={playing ? buttonStyles.helpToggle : "bar-home-help"}
             onClick={toggleHelp}
             aria-expanded={playing ? drawer : homeHelpOpen}
             aria-controls={playing ? "how" : "home-how"}
+            aria-haspopup={playing ? "dialog" : undefined}
           >
             {t.howItWorks}
           </Button>
         </nav>
-        {playing && <HowItWorks
-          open={drawer}
-          onClose={closeDrawer}
-          groups={log}
-          rules={t.roundRules}
-          activityTitle={t.activityTitle}
-          title={t.howItWorks}
-          intro={t.howIntro}
-          empty={t.noEvents}
-          mockNote={api.mock ? t.mockNote : ""}
-          you={t.you}
-          gameName={t.gameName}
-          noModel={t.noModel}
-          thoughtFor={t.thoughtFor}
-          closest={t.closest}
-          photoChoices={phase === "playing" && ending === null && last?.hints.length ? {
-            photos: last.hints,
-            title: t.yourPhraseFound,
-            note: `${t.hintsNote} ${t.pickPhoto}`,
-            label: t.photoGuess,
-            onPick: (photo) => {
-              closeDrawer();
-              void submitGuess("", photo);
-            },
-            isDisabled: (photo) => busy || thinking || guesses.some((g) => g.thumb === photo.thumb),
-          } : undefined}
-        />}
       </header>
 
       {phase === "start" && (
@@ -387,7 +370,7 @@ export default function Game() {
                 size="large"
                 onClick={start}
                 disabled={preparing}
-                loading={starting || preparingPhotoBank}
+                loading={starting}
                 loadingLabel={t.starting}
               >
                 {t.start}
@@ -415,7 +398,7 @@ export default function Game() {
       )}
 
       {playing && (
-        <main className="play" aria-label={t.title}>
+        <main className="play" aria-label={t.title} inert={drawer}>
           <RoundHeader
             lang={lang}
             roundId={roundId}
@@ -442,43 +425,39 @@ export default function Game() {
                 status={chatStatus}
               />
               <div className="round-actions">
-                {phase === "over" && reveal ? (
-                  <Button key="replay" className={roundChatStyles.terminal} variant="primary" onClick={start} loading={starting} loadingLabel={t.starting}>
-                    {t.playAgain}
-                  </Button>
-                ) : ending !== null ? (
-                  <Button key="reveal" className={roundChatStyles.terminal} variant="primary" onClick={() => void finish(ending)} disabled={busy}>
-                    {t.revealPhoto}
-                  </Button>
-                ) : (
-                  <form
-                    className={roundChatStyles.form}
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void submitGuess(text);
-                    }}
-                  >
-                    <label htmlFor="guess" className="sr-only">{t.placeholder}</label>
-                    <SpeechBubble className={roundChatStyles.composer}>
-                      <input
-                        id="guess"
-                        className={roundChatStyles.composerInput}
-                        value={text}
-                        onChange={(event) => setText(event.target.value)}
-                        placeholder={t.placeholder}
-                        enterKeyHint="send"
-                        maxLength={200}
-                        autoComplete="off"
-                        readOnly={busy}
-                      />
-                    </SpeechBubble>
+                <form
+                  className={roundChatStyles.form}
+                  data-obscured={showTerminal || undefined}
+                  inert={showTerminal}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void submitGuess(text);
+                  }}
+                >
+                  <label htmlFor="guess" className="sr-only">{t.placeholder}</label>
+                  <SpeechBubble className={roundChatStyles.composer}>
+                    <input
+                      id="guess"
+                      className={roundChatStyles.composerInput}
+                      value={text}
+                      onChange={(event) => setText(event.target.value)}
+                      placeholder={t.placeholder}
+                      enterKeyHint="send"
+                      maxLength={200}
+                      autoComplete="off"
+                      readOnly={busy}
+                    />
                     <div className={roundChatStyles.actions}>
                       <Button
-                        type="submit"
-                        variant="primary"
-                        disabled={busy || thinking || !text.trim()}
+                        variant="danger"
+                        onClick={giveUp}
+                        aria-label={t.giveUp}
+                        title={t.giveUp}
+                        disabled={busy || thinking || guesses.length === 0}
                       >
-                        {t.guess}
+                        <svg className={roundChatStyles.actionIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                          <use href="/chat-icons.svg#give-up" />
+                        </svg>
                       </Button>
                       <Button
                         variant="secondary"
@@ -486,19 +465,35 @@ export default function Game() {
                         onClick={askHint}
                         aria-controls="round-conversation"
                         aria-label={t.hint(hintsLeft)}
+                        title={t.hintButton(hintsLeft)}
                         disabled={hintsLeft <= 0 || thinking || busy}
                       >
-                        {t.hintButton(hintsLeft)}
+                        <svg className={roundChatStyles.actionIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                          <use href="/chat-icons.svg#hint" />
+                        </svg>
                       </Button>
                       <Button
-                        variant="danger"
-                        onClick={giveUp}
-                        disabled={busy || thinking || guesses.length === 0}
+                        type="submit"
+                        variant="primary"
+                        aria-label={t.guess}
+                        title={t.guess}
+                        disabled={busy || thinking || !text.trim()}
                       >
-                        {t.giveUp}
+                        <svg className={roundChatStyles.actionIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                          <use href="/chat-icons.svg#send" />
+                        </svg>
                       </Button>
                     </div>
-                  </form>
+                  </SpeechBubble>
+                </form>
+                {canReplay ? (
+                  <Button key="replay" className={roundChatStyles.terminal} variant="primary" onClick={start} loading={starting} loadingLabel={t.starting}>
+                    {t.playAgain}
+                  </Button>
+                ) : retryEnding && (
+                  <Button key="reveal" className={roundChatStyles.terminal} variant="primary" onClick={() => void finish(retryEnding)} disabled={busy}>
+                    {t.revealPhoto}
+                  </Button>
                 )}
               </div>
             </div>
@@ -506,18 +501,44 @@ export default function Game() {
             <Thermometer
               key={`meter-${roundId}`}
               step={step}
-              best={best}
+              band={current?.label}
               title={t.thermo}
               bandText={current ? t.labels[current.label] : undefined}
               valueText={current ? t.temperatureReading(current.label, step) : undefined}
-              bestText={t.bestTemperature(best)}
+              previous={previous?.step}
+              previousBand={previous?.label}
+              previousBandText={previous ? t.labels[previous.label] : undefined}
+              previousValueText={previous ? t.temperatureReading(previous.label, previous.step) : undefined}
               celebrating={won}
             />
           </div>
         </main>
       )}
 
-
+      {playing && <HowItWorks
+        open={drawer}
+        onClose={closeDrawer}
+        groups={log}
+        title={t.activityTitle}
+        closeLabel={t.closeActivity}
+        empty={t.noEvents}
+        you={t.you}
+        gameName={t.gameName}
+        noModel={t.noModel}
+        thoughtFor={t.thoughtFor}
+        closest={t.closest}
+        photoChoices={phase === "playing" && ending === null && last?.hints.length ? {
+          photos: last.hints,
+          title: t.yourPhraseFound,
+          note: t.pickPhoto,
+          label: t.photoGuess,
+          onPick: (photo) => {
+            closeDrawer();
+            void submitGuess("", photo);
+          },
+          isDisabled: (photo) => busy || thinking || guesses.some((g) => g.thumb === photo.thumb),
+        } : undefined}
+      />}
     </div>
   );
 }

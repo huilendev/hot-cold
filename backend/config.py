@@ -32,17 +32,17 @@ TARGETS_WANTED = int(os.environ.get("TARGETS_WANTED", "300"))  # per language; s
 EMBED_SIZE = 336  # Clipstral is stable from 224 to 1036 px; 336 keeps the CPU build reasonable
 
 # ---------- Game ----------
-MAX_GUESSES = 8
-MAX_HINTS = 3
+MAX_GUESSES = 5
+MAX_HINTS = 1
 WIN_RANK = 8  # the hidden photo only has to land in the top 8
 SELECT_RANK = 4  # a hidden photo's short answer must find it in the top 4, so close wordings still win
 ROUND_TTL_S = 2 * 60 * 60
 # Labels by heat, so they mean the same whatever the bank size (docs/API.md).
 LABELS = [(0.75, "burning"), (0.5, "hot"), (0.25, "warm"), (0.1, "cold")]
 # The mosaic sharpens with your best guess and also with every guess you make,
-# so by guess 4 to 6 the photo is easy to recognize even if you're far off.
+# so by guess 4 or 5 the photo is easy to recognize even if you're far off.
 MOSAIC_COLS = {"start": 12, "freezing": 12, "cold": 16, "warm": 24, "hot": 36, "burning": 52, "found": 72}
-MOSAIC_STEP = 8  # extra columns per guess made: ~44 by guess 4, ~60 by guess 6
+MOSAIC_STEP = 8  # extra columns per guess made: at least 44 by guess 4, 52 by guess 5
 MOSAIC_MAX = 72
 
 ALLOWED_ORIGINS = [o for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o] + ["http://localhost:3000"]

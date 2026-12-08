@@ -40,8 +40,8 @@
 
 .button:not(.photo) .content {
   /* Hardtack's visible glyphs sit above the center of its line box. */
-  transform: translateY(1px);
-  transform: translateY(round(nearest, 0.08em, 1px));
+  transform: translateY(var(--button-content-offset, 1px));
+  transform: translateY(var(--button-content-offset, round(nearest, 0.08em, 1px)));
 }
 
 .loading {
@@ -205,10 +205,56 @@
   transform: none;
 }
 
+.languageSwitch {
+  display: inline-flex;
+  border: 1px solid var(--line-control);
+  border-radius: var(--space-1);
+}
+
+.languageSwitch .languageSegment {
+  min-height: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: calc(var(--space-1) - 1px) 0 0 calc(var(--space-1) - 1px);
+  font-size: var(--text-meta);
+}
+
+.languageSwitch .languageSegment + .languageSegment {
+  border-radius: 0 calc(var(--space-1) - 1px) calc(var(--space-1) - 1px) 0;
+}
+
+.languageSwitch .languageSegment[aria-pressed="true"] {
+  --button-background: var(--ink);
+  --button-color: var(--surface);
+}
+
+.languageSwitch .languageSegment:active {
+  transform: none;
+}
+
+.languageSwitch .languageSegment:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+@media (forced-colors: active) {
+  .languageSwitch .languageSegment[aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
-  :global(.bar-actions) .tertiary:hover:not(:disabled, [aria-expanded="true"]) {
+  :global(.bar-actions) .tertiary:hover:not(:disabled, [aria-expanded="true"], .languageSegment),
+  .languageSwitch .languageSegment:hover:not([aria-pressed="true"]) {
     --button-fill: var(--surface-depth);
     --button-color: var(--ink);
+  }
+
+  .languageSwitch .languageSegment[aria-pressed="true"]:hover {
+    --button-fill: var(--ink-deep);
   }
 }
 
@@ -232,6 +278,9 @@
 
   .tertiary.helpToggle .content {
     position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
     clip-path: inset(50%);
   }
 }

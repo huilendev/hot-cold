@@ -101,6 +101,10 @@ html {
   scrollbar-gutter: stable both-edges;
 }
 
+html:has(.stage[data-sidebar-open]) {
+  overflow: hidden;
+}
+
 body {
   font-family: var(--font-text), system-ui, sans-serif;
   background: var(--paper);

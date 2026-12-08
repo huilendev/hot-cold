@@ -172,11 +172,10 @@
     --meter-width: clamp(3.25rem, 7.2svh, 4rem);
     --meter-extension: clamp(var(--space-2), 1.5svh, var(--space-4));
     --turn-gap: var(--space-3);
-    --board-gap: clamp(var(--space-4), 3svh, var(--space-6));
-    --photo-height: clamp(19rem, 100svh - 25rem, 34rem);
+    --board-gap: clamp(var(--space-8), 3.4svh, var(--space-10));
+    --photo-height: clamp(19rem, 100svh - 22rem, 34rem);
     --conversation-min-height: 10rem;
     --conversation-avatar-max: 6rem;
-    --composer-height: 3.25rem;
     --round-action-height: var(--space-12);
     /* Budget two 4:3 columns and their gutters from the available height. */
     width: min(76rem, 100% - var(--play-gutters), calc(var(--photo-height) * 8 / 3 + var(--meter-width) + 2 * var(--board-gap)));
@@ -234,7 +233,7 @@
   .play {
     --meter-extension: 0px;
     --meter-width: 2.75rem;
-    --meter-column: calc(var(--meter-width) / 2 + var(--space-12));
+    --meter-column: calc(var(--meter-width) / 2 + var(--space-12) + var(--space-1));
     --turn-gap: var(--space-2);
     display: grid;
     grid-template-rows: auto minmax(min-content, 1fr);

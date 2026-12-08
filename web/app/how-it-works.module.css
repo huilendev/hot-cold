@@ -1,31 +1,42 @@
 .shell {
-  position: absolute;
-  z-index: 4;
-  inset-block-start: calc(100% + var(--space-2));
-  inset-inline: 0;
+  --drawer-duration: 240ms;
+  position: fixed;
+  z-index: 6;
+  inset: 0;
   overflow: clip;
-  padding: 0 var(--space-4) var(--space-4);
   pointer-events: none;
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+  opacity: 0;
+  visibility: hidden;
+  touch-action: none;
+  transition:
+    opacity var(--drawer-duration) var(--ease-out),
+    visibility 0s linear var(--drawer-duration);
 }
 
 .drawer {
   --drawer-gutter: var(--space-4);
-  --drawer-duration: 240ms;
-  inline-size: min(35rem, 96%);
-  max-block-size: calc(100dvh - var(--help-header-height, 4.25rem) - var(--space-6));
-  margin-inline-start: auto;
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  right: 0;
+  inline-size: min(36rem, calc(100% - var(--space-6)));
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-width: none;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-left: 1px solid var(--line);
   background: var(--paper);
-  filter: var(--relief-filter);
+  box-shadow: 0 0 var(--space-6) var(--shadow-edge);
   font-size: var(--text-body);
   line-height: var(--leading-body);
   overflow-wrap: anywhere;
   visibility: hidden;
-  transform: translateX(calc(100% + var(--space-4)));
+  transform: translateX(calc(100% + var(--space-6)));
   transition:
     transform var(--drawer-duration) var(--ease-out),
     visibility 0s linear var(--drawer-duration);
@@ -35,23 +46,41 @@
   display: none;
 }
 
-.shell[data-open] .drawer {
+.shell[data-open] :is(.backdrop, .drawer) {
   pointer-events: auto;
   visibility: visible;
-  transform: translateX(0);
   transition-delay: 0s;
+}
+
+.shell[data-open] .backdrop {
+  opacity: 1;
+}
+
+.shell[data-open] .drawer {
+  transform: translateX(0);
 }
 
 .header {
   position: sticky;
   z-index: 1;
   inset-block-start: 0;
-  padding: var(--space-4) var(--drawer-gutter);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: max(var(--space-2), env(safe-area-inset-top)) var(--drawer-gutter) var(--space-2);
   border-block-end: 1px solid var(--line);
   background: var(--paper);
 }
 
-.drawer :is(h2, h3, h4, p) {
+.header .close {
+  flex: none;
+  inline-size: 2.75rem;
+  padding-inline: 0;
+  font-size: var(--text-title);
+}
+
+.drawer :is(h2, h3, p) {
   margin: 0;
 }
 
@@ -69,6 +98,7 @@
   display: grid;
   gap: var(--space-4);
   padding: var(--space-4) var(--drawer-gutter) var(--space-5);
+  padding-block-end: max(var(--space-5), env(safe-area-inset-bottom));
 }
 
 .content > * + * {
@@ -76,16 +106,25 @@
   border-block-start: 1px solid var(--line);
 }
 
-.rules,
-.intro,
+.content :where(p, summary, .turnLink) {
+  letter-spacing: 0.012em;
+}
+
+.content p:not([data-technical]) {
+  text-wrap: pretty;
+}
+
 .section {
   display: grid;
   gap: var(--space-2);
 }
 
-.rules {
+.activity {
+  display: grid;
+  gap: var(--space-4);
   margin: 0;
-  padding-inline-start: var(--space-5);
+  padding-inline-start: 0;
+  list-style: none;
 }
 
 .muted {
@@ -93,16 +132,13 @@
 }
 
 .section > .photos {
+  grid-template-columns: repeat(auto-fill, minmax(clamp(3.25rem, 16%, 6rem), 1fr));
   margin-block-start: var(--space-1);
 }
 
 .exchange {
   display: grid;
   gap: var(--space-3);
-}
-
-.exchange + .exchange {
-  margin-block-start: var(--space-2);
 }
 
 .action {
@@ -234,14 +270,18 @@
   color: var(--cold);
 }
 
-.output {
+.turnBody .output {
+  margin-block-start: var(--space-1);
   padding: var(--space-2) var(--space-3);
   border-inline-start: 2px solid var(--model);
+  border-radius: var(--space-1);
   background: var(--surface-inset);
+  white-space: pre-wrap;
 }
 
 .output[data-technical] {
   font-family: var(--font-mono), ui-monospace, monospace;
+  letter-spacing: normal;
 }
 
 @media (min-width: 36rem) {
@@ -251,7 +291,7 @@
 
   .content {
     gap: var(--space-5);
-    padding-block-end: var(--space-6);
+    padding-block-end: max(var(--space-6), env(safe-area-inset-bottom));
   }
 
   .content > * + * {
@@ -260,7 +300,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .drawer {
+  .shell {
     --drawer-duration: 0s;
   }
 }

@@ -6,7 +6,7 @@ const BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
-    headers: init?.body instanceof FormData ? init?.headers : { "Content-Type": "application/json", ...init?.headers },
+    headers: typeof init?.body === "string" ? { "Content-Type": "application/json", ...init.headers } : init?.headers,
   });
   if (!res.ok) throw new Error(`${path} ${res.status}`);
   return res.json() as Promise<T>;
@@ -14,8 +14,12 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
 
 const realApi: Api = {
   mock: false,
-  health: () => json("/api/health"),
-  round: (lang) => json("/api/round", { method: "POST", body: JSON.stringify({ lang, mode: "random" }) }),
+  health: () => json("/api/health", { cache: "no-store", signal: AbortSignal.timeout(8000) }),
+  round: (lang) => json("/api/round", {
+    method: "POST",
+    body: JSON.stringify({ lang, mode: "random" }),
+    signal: AbortSignal.timeout(20000),
+  }),
   guess: (round_id, text, image_id) =>
     json("/api/guess", { method: "POST", body: JSON.stringify(image_id ? { round_id, image_id } : { round_id, text }) }),
   chonk: (round_id, moment) => json("/api/chonk", { method: "POST", body: JSON.stringify({ round_id, moment }) }),

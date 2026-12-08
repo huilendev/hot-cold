@@ -47,7 +47,6 @@ const frLabels: Record<Label, string> = {
 type Strings = {
   title: string;
   rules: string[];
-  roundRules: string[];
   preparing: (status: string, pct: number) => string;
   failed: string;
   start: string;
@@ -65,12 +64,10 @@ type Strings = {
   answerWas: (answer: string) => string;
   guessFeedback: (label: Label, trend: GuessTrend, changedBand: boolean) => string;
   temperatureReading: (label: Label, step: number) => string;
-  bestTemperature: (step: number) => string;
   guessesLeft: (n: number) => string;
   mosaicLabel: string;
   mosaicNote: string;
   yourPhraseFound: string;
-  hintsNote: string;
   pickPhoto: string;
   photoGuess: string;
   dupe: string;
@@ -82,7 +79,7 @@ type Strings = {
   lives: string;
   howItWorks: string;
   activityTitle: string;
-  howIntro: string[];
+  closeActivity: string;
   noEvents: string;
   revealWon: (n: number) => string;
   revealLost: string;
@@ -96,7 +93,7 @@ type Strings = {
   photoBy: (name: string) => string;
   mockNote: string;
   error: string;
-  lang: string;
+  language: string;
   you: string;
   turnRound: string;
   turnHint: (n: number) => string;
@@ -116,13 +113,7 @@ const en: Strings = {
     "Stuck? Ask me for a hint.",
     "See what each model did. The answer stays hidden.",
   ],
-  roundRules: [
-    "Describe the hidden photo.",
-    "Warmer means closer. The photo gets clearer as you play.",
-    "Name the main subject within 8 guesses to win.",
-    "Ask me for up to 3 hints without spending a guess.",
-  ],
-  preparing: (s, p) => `The game is getting ready (${p}%): ${s}.`,
+  preparing: (s, p) => `The game server is warming up. ${s}${p > 0 ? ` (${p}%)` : ""}.`,
   failed: "The game server couldn't start. Try again in a few minutes.",
   start: "Start",
   starting: "Hiding a photo…",
@@ -152,13 +143,11 @@ const en: Strings = {
     colder: "Colder. Go back to what was working.",
   }),
   temperatureReading: (label, step) => `${enLabels[label]}, ${step} out of ${TEMPERATURE_STEPS}`,
-  bestTemperature: (step) => `Best guess reached ${step} out of ${TEMPERATURE_STEPS}`,
   guessesLeft: (n) => (n === 1 ? "1 guess left" : `${n} guesses left`),
   mosaicLabel: "The hidden photo, pixelated",
   mosaicNote: "Guess what's in the photo: naming the main thing in 1 to 3 words is enough. It gets sharper with every guess.",
   yourPhraseFound: "Closest matches to your last guess",
-  hintsNote: "The hidden photo stays out of these results.",
-  pickPhoto: "Pick a photo to search by image. It uses one guess.",
+  pickPhoto: "Searching with a photo uses one guess.",
   photoGuess: "Looks like this photo",
   dupe: "You already tried that. Change at least one word.",
   thinking: "Let me think of a clue…",
@@ -169,11 +158,8 @@ const en: Strings = {
   lives: "Lives",
   howItWorks: "How it works",
   activityTitle: "Round activity",
-  howIntro: [
-    `Clipstral ranks photos for each guess. The higher the hidden photo ranks, the hotter your reading on the ${TEMPERATURE_STEPS}-step thermometer.`,
-    "Mistral Large 4 helps check whether you named the subject and writes Le Chonk’s clues. Its reasoning appears in the log with the answer masked during the round.",
-  ],
-  noEvents: "Start a round and every step shows up here.",
+  closeActivity: "Close round activity",
+  noEvents: "Your guesses and hints will appear here.",
   revealWon: (n) => (n === 1 ? "Found in 1 guess." : `Found in ${n} guesses.`),
   revealLost: "Out of guesses. This was the photo.",
   revealGaveUp: "This was the photo.",
@@ -186,7 +172,7 @@ const en: Strings = {
   photoBy: (name) => `Photo: ${name}`,
   mockNote: "Test mode: no backend connected, answers are simulated.",
   error: "The game server didn't answer. Try again in a moment.",
-  lang: "Français",
+  language: "Language",
   you: "You",
   turnRound: "New round",
   turnHint: (n) => `Hint ${n}, please`,
@@ -206,13 +192,7 @@ const fr: Strings = {
     "Tu bloques ? Demande-moi un indice.",
     "Regarde ce que fait chaque modèle. La réponse reste cachée.",
   ],
-  roundRules: [
-    "Décris la photo cachée.",
-    "Tu chauffes quand tu te rapproches. La photo se précise.",
-    "Tu as 8 essais pour nommer le sujet principal.",
-    "Tu as droit à 3 indices, sans perdre d’essai.",
-  ],
-  preparing: (s, p) => `Le jeu se prépare (${p} %) : ${s}.`,
+  preparing: (s, p) => `Le serveur démarre. ${s}${p > 0 ? ` (${p} %)` : ""}.`,
   failed: "Le serveur du jeu n'a pas pu démarrer. Réessaie dans quelques minutes.",
   start: "Commencer",
   starting: "Je cache une photo…",
@@ -242,13 +222,11 @@ const fr: Strings = {
     colder: "Tu t’éloignes. Reprends ce qui marchait.",
   }),
   temperatureReading: (label, step) => `${frLabels[label]}, ${step} sur ${TEMPERATURE_STEPS}`,
-  bestTemperature: (step) => `Meilleur essai à ${step} sur ${TEMPERATURE_STEPS}`,
   guessesLeft: (n) => (n === 1 ? "Il te reste 1 essai" : `Il te reste ${n} essais`),
   mosaicLabel: "La photo cachée, pixelisée",
   mosaicNote: "Devine ce qu'il y a sur la photo : nommer l'essentiel en 1 à 3 mots suffit. Elle devient plus nette à chaque essai.",
   yourPhraseFound: "Photos les plus proches de ton dernier essai",
-  hintsNote: "La photo cachée est écartée de ces résultats.",
-  pickPhoto: "Choisis une photo pour lancer une recherche par image. Ça compte comme un essai.",
+  pickPhoto: "Une recherche par photo compte comme un essai.",
   photoGuess: "Ressemble à cette photo",
   dupe: "Tu as déjà essayé ça. Change au moins un mot.",
   thinking: "Je cherche un indice…",
@@ -259,11 +237,8 @@ const fr: Strings = {
   lives: "Vies",
   howItWorks: "Comment ça marche",
   activityTitle: "Journal de la partie",
-  howIntro: [
-    `Clipstral classe les photos à chaque essai. Mieux la photo cachée est classée, plus tu montes sur le thermomètre à ${TEMPERATURE_STEPS} niveaux.`,
-    "Mistral Large 4 aide à vérifier si tu as nommé le sujet et rédige les indices de Le Chonk. Son raisonnement apparaît dans le journal, avec la réponse masquée pendant la partie.",
-  ],
-  noEvents: "Lance une partie et chaque étape apparaîtra ici.",
+  closeActivity: "Fermer le journal de la partie",
+  noEvents: "Tes essais et tes indices apparaîtront ici.",
   revealWon: (n) => (n === 1 ? "Trouvé en 1 essai." : `Trouvé en ${n} essais.`),
   revealLost: "Plus d'essais. Voici la photo.",
   revealGaveUp: "Voici la photo.",
@@ -276,7 +251,7 @@ const fr: Strings = {
   photoBy: (name) => `Photo : ${name}`,
   mockNote: "Mode test : aucun serveur connecté, les réponses sont simulées.",
   error: "Le serveur du jeu n'a pas répondu. Réessaie dans un instant.",
-  lang: "English",
+  language: "Langue",
   you: "Toi",
   turnRound: "Nouvelle partie",
   turnHint: (n) => `Un indice, s'il te plaît (${n})`,

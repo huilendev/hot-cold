@@ -30,7 +30,7 @@
   image-rendering: pixelated;
 }
 
-/* The final two painted rows are shared by all three expressions. */
+/* The final two painted rows are shared by all expressions. */
 .chonk::before {
   animation: shadowIdle 4.8s step-end infinite;
   background-image: url("/chonk-neutral.png");
@@ -72,6 +72,11 @@
   opacity: var(--chonk-cold, 0);
 }
 
+.sad {
+  background-image: url("/chonk-sad.png");
+  opacity: var(--chonk-sad, 0);
+}
+
 .avatar[data-expression="hot"] {
   --chonk-neutral: 0;
   --chonk-hot: 1;
@@ -80,6 +85,11 @@
 .avatar[data-expression="cold"] {
   --chonk-neutral: 0;
   --chonk-cold: 1;
+}
+
+.avatar[data-expression="sad"] {
+  --chonk-neutral: 0;
+  --chonk-sad: 1;
 }
 
 @keyframes chonkIdle {

@@ -9,7 +9,7 @@ import styles from "./RoundChat.module.css";
 
 export type RoundMessage =
   | { kind: "player"; text: string; photo?: string }
-  | { kind: "chonk"; text: string; tone?: Label; label?: string; detail?: string; reading?: string }
+  | { kind: "chonk"; text: string; tone?: Label; expression?: "sad"; label?: string; detail?: string; reading?: string }
   | { kind: "error"; text: string };
 
 type ChatRow = { key: string; lang: Lang; message?: RoundMessage };
@@ -28,25 +28,26 @@ function MessageBubble({ message, lang }: {
       <div className={styles.speaker} data-temperature={chonk?.tone}>
         {player ? STRINGS[lang].you : "Le Chonk"}
         {chonk?.label && <span className={styles.hintLabel}>{chonk.label}</span>}
-        {!player && (
-          <span className={styles.thinking} data-active={!message || undefined} aria-hidden="true">
+      </div>
+      <SpeechBubble className={className} tail={player ? "end" : "start"} tone={chonk?.tone}>
+        {message ? (
+          <div className={styles.words}>
+            <p className={styles.line}>
+              {player?.photo && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img className={styles.thumb} src={img(player.photo)} alt="" loading="lazy" />
+              )}
+              {message.text}
+            </p>
+            {chonk?.detail && <p className={styles.line}>{chonk.detail}</p>}
+            {chonk?.reading && <span className="sr-only">{chonk.reading}</span>}
+          </div>
+        ) : (
+          <span className={styles.thinking} aria-hidden="true">
             <span /><span /><span />
           </span>
         )}
-      </div>
-      {message && <SpeechBubble className={className} tail={player ? "end" : "start"} tone={chonk?.tone}>
-        <div className={styles.words}>
-          <p className={styles.line}>
-            {player?.photo && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img className={styles.thumb} src={img(player.photo)} alt="" loading="lazy" />
-            )}
-            {message.text}
-          </p>
-          {chonk?.detail && <p className={styles.line}>{chonk.detail}</p>}
-          {chonk?.reading && <span className="sr-only">{chonk.reading}</span>}
-        </div>
-      </SpeechBubble>}
+      </SpeechBubble>
     </>
   );
 }
@@ -121,12 +122,14 @@ export default function RoundChat({ exchanges, lang, status }: {
       >
         <div ref={transcript} className={styles.transcript}>
           {rows.map(({ key, lang: rowLang, message }) => {
-            const tone = message?.kind === "chonk" ? message.tone : undefined;
+            const chonk = message?.kind === "chonk" ? message : undefined;
+            const tone = chonk?.tone;
+            const expression = chonk?.expression ?? (tone === "freezing" || tone === "cold" ? "cold" : tone ? "hot" : "neutral");
             return (
               <div key={key} data-earlier={(message && key !== latest?.key) || undefined} lang={rowLang} className={message?.kind === "player" ? styles.player : styles.reply}>
                 {message?.kind !== "player" && (
                   <div className={styles.mascot} aria-hidden="true">
-                    <Chonk expression={tone === "freezing" || tone === "cold" ? "cold" : tone ? "hot" : "neutral"} />
+                    <Chonk expression={expression} />
                   </div>
                 )}
                 <MessageBubble message={message} lang={rowLang} />

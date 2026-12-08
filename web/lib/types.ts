@@ -1,5 +1,8 @@
 // Mirrors docs/API.md. Change that file first if this has to change.
 
+export const MAX_ROUND_GUESSES = 5;
+export const MAX_ROUND_HINTS = 1;
+
 export type Lang = "en" | "fr";
 
 export type Label = "found" | "burning" | "hot" | "warm" | "cold" | "freezing";

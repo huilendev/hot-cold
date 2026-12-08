@@ -60,7 +60,7 @@ backend/
 
 - Rounds live in memory (dict with a 2-hour TTL). One Space instance is enough for a demo.
 - `rank = 1 + count(similarity > similarity_of_target)`.
-- Heat, labels, max guesses (8) and share squares exactly as in `docs/API.md`; thresholds in `config.py`.
+- Heat, labels, max guesses (5), hint allowance (1) and share squares exactly as in `docs/API.md`; thresholds in `config.py`.
 - Hints: top 5 by similarity, excluding the target.
 - Mosaic: `/api/round` returns the 8-column mosaic; `/api/guess` returns the mosaic for the best label so far (table in `docs/API.md`). Never send the target's id or URL before the round is over.
 - `/api/guess` never calls the Mistral API.

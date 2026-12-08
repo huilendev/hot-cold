@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { img } from "@/lib/api";
 import type { GameEvent, Image, ModelName } from "@/lib/types";
 import Button from "./Button";
 import styles from "./how-it-works.module.css";
 
 // One player action ("medusa", "Hint 1, please") and every model turn it triggered.
-export type LoggedGroup = { id: string; title: string; events: GameEvent[] };
+export type LoggedGroup = { id: string; title: string; events: GameEvent[]; setup?: boolean };
 
 type PhotoChoices = {
   photos: Image[];
@@ -121,11 +121,8 @@ export default function HowItWorks({
   onClose,
   groups,
   title,
-  rules,
-  activityTitle,
-  intro,
+  closeLabel,
   empty,
-  mockNote,
   you,
   gameName,
   noModel,
@@ -137,11 +134,8 @@ export default function HowItWorks({
   onClose: () => void;
   groups: LoggedGroup[];
   title: string;
-  rules: string[];
-  activityTitle: string;
-  intro: string[];
+  closeLabel: string;
   empty: string;
-  mockNote: string;
   you: string;
   gameName: string;
   noModel: string;
@@ -149,36 +143,28 @@ export default function HowItWorks({
   closest: string;
   photoChoices?: PhotoChoices;
 }) {
-  const drawer = useRef<HTMLElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (!open) return;
-    const opener = document.activeElement;
-    const panel = drawer.current;
-    panel?.focus({ preventScroll: true });
-
-    return () => {
-      if (
-        opener instanceof HTMLElement && opener.isConnected &&
-        (document.activeElement === document.body || panel?.contains(document.activeElement))
-      ) {
-        opener.focus({ preventScroll: true });
-      }
-    };
+    if (open) closeButton.current?.focus({ preventScroll: true });
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
+  function handleKeys(event: KeyboardEvent<HTMLElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onClose();
+    } else if (event.key === "Tab") {
+      const controls = [...event.currentTarget.querySelectorAll<HTMLElement>("button:not([disabled]), a[href], summary")];
+      const from = event.shiftKey ? controls[0] : controls.at(-1);
+      const to = event.shiftKey ? controls.at(-1) : controls[0];
+      if (document.activeElement === from) {
+        event.preventDefault();
+        to?.focus();
       }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    }
+  }
 
+  const activity = groups.some((group) => !group.setup) ? groups.toReversed() : [];
   const photos = photoChoices?.photos;
   const matchingSearch = photos?.length
     ? groups.flatMap((group) => group.events).findLast((event) =>
@@ -189,16 +175,21 @@ export default function HowItWorks({
 
   return (
     <div className={styles.shell} data-open={open || undefined}>
+      <div className={styles.backdrop} aria-hidden="true" onClick={onClose} />
       <aside
         id="how"
-        ref={drawer}
         className={styles.drawer}
+        role="dialog"
+        aria-modal="true"
         aria-labelledby="how-title"
-        tabIndex={-1}
         inert={!open}
+        onKeyDown={handleKeys}
       >
         <header className={styles.header}>
           <h2 id="how-title">{title}</h2>
+          <Button ref={closeButton} className={styles.close} variant="tertiary" onClick={onClose} aria-label={closeLabel}>
+            <span aria-hidden="true">×</span>
+          </Button>
         </header>
 
         <div className={styles.content}>
@@ -225,43 +216,32 @@ export default function HowItWorks({
             </section>
           )}
 
-          {rules.length > 0 && (
-            <ol className={styles.rules}>
-              {rules.map((rule) => <li key={rule}>{rule}</li>)}
+          {activity.length === 0 ? (
+            <p className={styles.muted}>{empty}</p>
+          ) : (
+            <ol className={styles.activity} role="list">
+              {activity.map((group) => (
+                <li key={group.id} className={styles.exchange}>
+                  <h3 className={styles.action}>
+                    {!group.setup && <span className={styles.muted}>{you}</span>}
+                    {group.title}
+                  </h3>
+                  {group.events.map((event, index) => (
+                    <Turn
+                      key={index}
+                      e={event}
+                      cont={index > 0 && group.events[index - 1].model === event.model}
+                      gameName={gameName}
+                      noModel={noModel}
+                      thoughtFor={thoughtFor}
+                      closest={closest}
+                      hidePhotos={event === matchingSearch}
+                    />
+                  ))}
+                </li>
+              ))}
             </ol>
           )}
-
-          {(intro.length > 0 || mockNote) && (
-            <div className={styles.intro}>
-              {intro.map((p) => <p key={p}>{p}</p>)}
-              {mockNote && <p className={styles.muted}>{mockNote}</p>}
-            </div>
-          )}
-
-          <section className={styles.section} aria-labelledby="how-activity-title">
-            <h3 id="how-activity-title">{activityTitle}</h3>
-            {groups.length === 0 && <p className={styles.muted}>{empty}</p>}
-            {groups.map((g) => (
-              <section key={g.id} className={styles.exchange}>
-                <h4 className={styles.action}>
-                  <span className={styles.muted}>{you}</span>
-                  {g.title}
-                </h4>
-                {g.events.map((e, i) => (
-                  <Turn
-                    key={i}
-                    e={e}
-                    cont={i > 0 && g.events[i - 1].model === e.model}
-                    gameName={gameName}
-                    noModel={noModel}
-                    thoughtFor={thoughtFor}
-                    closest={closest}
-                    hidePhotos={e === matchingSearch}
-                  />
-                ))}
-              </section>
-            ))}
-          </section>
         </div>
       </aside>
     </div>

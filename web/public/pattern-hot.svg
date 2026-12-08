@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64" fill="#fff" shape-rendering="crispEdges">
+  <defs>
+    <path id="motif" d="M3 0h1v1h1v1h1v2h1V3h1v3h1v2H8v1H7v1H2V9H1V8H0V5h1V4h1V2h1Z M4 5v1H3v2h3V7H5V5Z" fill-rule="evenodd"/>
+    <path id="accent" d="M0 0h1v1H0Z M1 1h2v1H1Z"/>
+  </defs>
+  <use href="#motif" transform="translate(4 -4) scale(4)"/>
+  <use href="#motif" transform="translate(4 60) scale(4)"/>
+  <use href="#motif" transform="translate(57 33) scale(3)" opacity=".78"/>
+  <g opacity=".48">
+    <use href="#accent" x="45" y="30"/>
+    <use href="#accent" x="93" y="62"/>
+  </g>
+</svg>

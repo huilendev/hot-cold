@@ -1,13 +1,13 @@
 import type { Label } from "./types";
 
-export const TEMPERATURE_STEPS = 15;
+export const TEMPERATURE_STEPS = 10;
 
 // The backend reports heat to three decimal places and is authoritative about the band.
 const TEMPERATURE_RANGES = {
-  cold: { firstStep: 2, steps: 3, lower: 100, upper: 250 },
-  warm: { firstStep: 5, steps: 4, lower: 250, upper: 500 },
-  hot: { firstStep: 9, steps: 4, lower: 500, upper: 750 },
-  burning: { firstStep: 13, steps: 2, lower: 750, upper: 1000 },
+  cold: { firstStep: 2, steps: 2, lower: 100, upper: 250 },
+  warm: { firstStep: 4, steps: 2, lower: 250, upper: 500 },
+  hot: { firstStep: 6, steps: 2, lower: 500, upper: 750 },
+  burning: { firstStep: 8, steps: 2, lower: 750, upper: 1000 },
 };
 
 export function temperatureStep(heat: number, label: Label): number {

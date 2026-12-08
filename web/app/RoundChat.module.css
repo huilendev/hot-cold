@@ -1,11 +1,14 @@
-.chat,
-.form {
+.chat {
   display: grid;
   min-inline-size: 0;
   gap: var(--space-3);
 }
 
 .chat {
+  --avatar-size: clamp(3rem, 20cqi, var(--conversation-avatar-max, 7.75rem));
+  /* The 24px sprite has four transparent pixels on either side of its body. */
+  --avatar-inset: calc(var(--avatar-size) / 6);
+  --avatar-bleed: max(0px, calc(var(--avatar-inset) - var(--conversation-inset)));
   --message-tail: clamp(0.375rem, 1.25cqi, 0.5rem);
   --sender-gap: var(--space-1);
   position: relative;
@@ -17,6 +20,7 @@
 .viewport {
   position: absolute;
   inset: 0;
+  inset-inline-start: calc(-1 * var(--avatar-bleed));
   overflow-y: auto;
   overflow-anchor: none;
   scrollbar-width: none;
@@ -44,7 +48,8 @@
   flex-direction: column;
   gap: clamp(var(--space-4), 4cqi, var(--space-6));
   padding-block: clamp(var(--space-2), 2cqi, var(--space-3));
-  padding-inline: max(var(--conversation-inset), calc(var(--message-tail) + 1px));
+  padding-inline-start: calc(var(--conversation-inset) + var(--avatar-bleed));
+  padding-inline-end: max(var(--conversation-inset), calc(var(--message-tail) + 1px));
 }
 
 .transcript > * { flex: none; }
@@ -64,20 +69,20 @@
 }
 
 .reply {
-  --avatar-size: clamp(3rem, 20cqi, var(--conversation-avatar-max, 7.75rem));
   display: grid;
-  grid-template-columns: var(--avatar-size) minmax(0, 1fr);
+  grid-template-columns: calc(var(--avatar-size) - 2 * var(--avatar-inset)) minmax(0, 1fr);
   grid-template-rows: max-content auto;
   grid-template-areas: "mascot sender" "mascot message";
   align-items: start;
-  /* Allow the full sprite and its speaking gesture to clear the tip. */
-  gap: var(--sender-gap) var(--space-4);
+  /* Keep the speaking gesture clear of the bubble tip. */
+  gap: var(--sender-gap) calc(var(--space-4) + var(--avatar-inset));
   min-inline-size: 0;
 }
 
 .mascot {
   grid-area: mascot;
   inline-size: var(--avatar-size);
+  margin-inline-start: calc(-1 * var(--avatar-inset));
   margin-block: calc(-1 * var(--space-2));
   pointer-events: none;
 }
@@ -106,6 +111,7 @@
 
 .reply .message {
   justify-self: start;
+  min-inline-size: min(100%, var(--space-16));
   max-inline-size: min(100%, 36rem);
 }
 
@@ -136,13 +142,11 @@
 
 .thinking {
   display: inline-flex;
-  align-self: center;
+  align-items: center;
   gap: var(--space-1);
+  min-block-size: var(--speech-line-height);
   color: var(--speech-forced-ink, var(--muted));
-  opacity: 0;
 }
-
-.thinking[data-active] { opacity: 1; }
 
 .thinking > span {
   inline-size: 0.25rem;
@@ -161,29 +165,20 @@
     animation: receive-turn 240ms ease-out 80ms backwards;
   }
 
-  .reply .message {
-    animation: reveal-answer 280ms ease-out both;
-  }
-
-  .thinking {
-    transition: opacity 160ms ease-in-out;
+  .reply .words {
+    animation: receive-turn 280ms ease-out both;
   }
 
   .thinking > span {
     animation: thinking-dot 720ms var(--ease-out) infinite;
   }
 
-  .thinking:not([data-active]) > span { animation-play-state: paused; }
   .thinking > span:nth-child(2) { animation-delay: 110ms; }
   .thinking > span:nth-child(3) { animation-delay: 220ms; }
 }
 
 @keyframes receive-turn {
   from { opacity: 0; }
-}
-
-@keyframes reveal-answer {
-  from { opacity: 0; translate: 0 3px; }
 }
 
 @keyframes thinking-dot {
@@ -213,21 +208,31 @@
 }
 
 .form {
+  grid-area: 1 / 1;
   align-self: end;
   container: round-composer / inline-size;
 }
 
+.form[data-obscured] {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .composer {
-  --speech-height: var(--composer-height, 3.75rem);
-  --speech-padding-block: 0px;
+  --composer-control-size: var(--space-12);
+  --speech-padding-block: var(--space-3);
+  --speech-padding-inline: var(--space-3);
+  grid-template-columns: minmax(0, 1fr) max-content;
   align-items: center;
+  gap: var(--space-2);
 }
 
 .composerInput {
   min-inline-size: 0;
   inline-size: 100%;
-  block-size: 100%;
-  padding: 0;
+  min-block-size: var(--composer-control-size);
+  padding: 0 var(--space-2);
   border: 0;
   background: transparent;
 }
@@ -238,56 +243,72 @@
 }
 
 .actions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  --button-content-offset: 0px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-2);
 }
 
 .actions > button {
-  --button-padding-inline: var(--space-1);
-  --button-text-size: var(--text-xs);
-  min-inline-size: 0;
-  min-block-size: var(--round-action-height, 2.75rem);
+  --button-padding-inline: var(--space-2);
+  min-inline-size: var(--composer-control-size);
+  min-block-size: var(--composer-control-size);
 }
 
-.actions > button > :first-child {
-  white-space: normal;
-  overflow-wrap: anywhere;
+.actionIcon {
+  display: block;
+  inline-size: var(--space-6);
+  block-size: var(--space-6);
+  fill: currentColor;
 }
 
-@container round-composer (width < 15rem) {
+.actions > button:disabled .actionIcon {
+  opacity: 0.55;
+}
+
+@container round-composer (width < 19rem) {
+  .composer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container round-composer (width < 12rem) {
   .actions {
     gap: var(--space-1);
   }
 }
 
-@container round-composer (width >= 22rem) {
-  .actions > button {
-    --button-text-size: var(--text-body);
-  }
-}
-
-@container round-composer (width >= 28rem) {
-  .actions > button {
-    --button-text-size: var(--text-heading);
-  }
-}
-
 .terminal {
   --button-text-size: var(--text-body);
+  grid-area: 1 / 1;
+  align-self: end;
   inline-size: 100%;
   min-block-size: var(--round-action-height, 2.75rem);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .form {
+    transition: opacity 180ms var(--ease-out);
+  }
+
+  .form[data-obscured] {
+    transition: opacity 140ms var(--ease-out), visibility 0ms 140ms;
+  }
+
+  .terminal {
+    animation: terminal-enter 220ms var(--ease-out) 90ms backwards;
+  }
+}
+
+@keyframes terminal-enter {
+  from {
+    opacity: 0;
+    translate: 0 var(--space-1);
+  }
+}
+
 @supports (width: round(nearest, 10cqi, 0.25rem)) {
-  .composer {
-    --speech-height: var(--composer-height, round(nearest, clamp(3.75rem, 12cqi, 4.5rem), var(--space-1)));
-  }
-
-  .actions > button {
-    min-block-size: var(--round-action-height, round(nearest, clamp(2.75rem, 10cqi, var(--space-14)), var(--space-1)));
-  }
-
   .terminal {
     min-block-size: var(--round-action-height, round(nearest, clamp(2.75rem, 5vw, var(--space-14)), var(--space-1)));
   }
@@ -309,59 +330,6 @@
   .chat {
     min-block-size: 10rem;
   }
-
-  .form {
-    gap: var(--space-2);
-  }
-
-  .composer {
-    --speech-height: var(--space-12);
-  }
-
-  .actions {
-    gap: var(--space-2);
-  }
-
-  .actions > button {
-    --button-padding-inline: var(--space-2);
-    --button-text-size: 0.875rem;
-  }
-
-  .actions > button > :first-child {
-    white-space: nowrap;
-  }
-
-  @container round-composer (width < 17rem) {
-    .actions {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .actions > button:first-child {
-      grid-column: 1 / -1;
-    }
-  }
-
-  @container round-composer (width < 20.25rem) {
-    :global([lang="fr"]) .actions {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    :global([lang="fr"]) .actions > button:first-child {
-      grid-column: 1 / -1;
-    }
-  }
-
-  @container round-composer (width < 13rem) {
-    :global([lang="fr"]) .actions {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-
-  @container round-composer (width >= 22.5rem) {
-    .actions > button {
-      --button-text-size: var(--text-body);
-    }
-  }
 }
 
 @media (width < 48rem) and (height <= 44rem) {
@@ -371,8 +339,7 @@
 }
 
 @media (width >= 62.5rem) {
-  .chat,
-  .form {
+  .chat {
     gap: var(--space-4);
   }
 

@@ -1,10 +1,10 @@
 // Test mode: answers shaped exactly like docs/API.md, so the UI can be built
 // before the backend exists. Nothing here is used once NEXT_PUBLIC_API_URL is set.
 import type { Api, Image, Label, Lang, Mosaic } from "./types";
+import { MAX_ROUND_GUESSES, MAX_ROUND_HINTS } from "./types";
 import { heatFromRank, labelFromRank, MOSAIC_COLS, SQUARE } from "./heat";
 
 const TOTAL = 5000;
-const MAX = 8;
 
 // The hidden photo in test mode: a drawn sunset over the sea.
 const TARGET_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 427'><defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#C4001D'/><stop offset='.55' stop-color='#FF8204'/><stop offset='1' stop-color='#FFAF01'/></linearGradient></defs><rect width='640' height='260' fill='url(#s)'/><circle cx='320' cy='250' r='70' fill='#FDDD73'/><rect y='250' width='640' height='177' fill='#044298'/><rect x='250' y='262' width='140' height='6' fill='#FDDD73' opacity='.7'/><rect x='275' y='282' width='90' height='5' fill='#FDDD73' opacity='.5'/><rect x='295' y='300' width='50' height='4' fill='#FDDD73' opacity='.4'/></svg>`;
@@ -105,11 +105,7 @@ const LINES: Record<Lang, Record<Label | "intro" | "hint" | "endWon" | "endLost"
     hot: ["Hot. Now be more specific.", "Getting warm. You're circling it."],
     burning: ["You're on fire. One more detail.", "So close I can smell it."],
     found: ["Found it. I'm almost impressed."],
-    hint: [
-      "Think about the end of the day.",
-      "The sky is glowing in shades of orange.",
-      "A bright disk dips to the horizon and glints on the water.",
-    ],
+    hint: ["The sky is glowing in shades of orange."],
     endWon: ["The sun gave it away, didn't it? Well played."],
     endLost: ["It was a sunset over the sea. You'll get the next one."],
   },
@@ -121,11 +117,7 @@ const LINES: Record<Lang, Record<Label | "intro" | "hint" | "endWon" | "endLost"
     hot: ["Chaud. Dis-le plus simplement.", "Chaud. Tu tournes autour."],
     burning: ["Brûlant. Tu y es presque.", "Si proche que je le sens."],
     found: ["Trouvé. Je suis presque impressionné."],
-    hint: [
-      "Pense à la fin de la journée.",
-      "Le ciel brille de plusieurs teintes orangées.",
-      "Un disque lumineux descend vers l’horizon et se reflète dans l’eau.",
-    ],
+    hint: ["Le ciel brille de plusieurs teintes orangées."],
     endWon: ["Le soleil t'a aidé, non ? Bien joué."],
     endLost: ["C'était un coucher de soleil sur la mer. Tu auras la prochaine."],
   },
@@ -144,8 +136,8 @@ export const mockApi: Api = {
     return {
       round_id: id,
       total: TOTAL,
-      max_guesses: MAX,
-      max_hints: LINES[lang].hint.length,
+      max_guesses: MAX_ROUND_GUESSES,
+      max_hints: MAX_ROUND_HINTS,
       intro: LINES[lang].intro[0],
       mosaic: mosaicFor(MOSAIC_COLS.start),
       events: [
@@ -164,18 +156,18 @@ export const mockApi: Api = {
   },
   async guess(id, text, imageId) {
     if (imageId) text = `[photo] ${imageId}`;
+    await wait(450);
     const r = rounds.get(id);
     if (!r || r.over) throw new Error("round over");
-    await wait(450);
     const rank = imageId ? 40 + (hash(imageId) % 300) : rankFor(text);
     const label = labelFromRank(rank, TOTAL);
     r.guesses.push({ text, rank, label });
     r.won = rank === 1;
-    r.over = r.won || r.guesses.length >= MAX;
+    r.over = r.won || r.guesses.length >= MAX_ROUND_GUESSES;
     const best = Math.min(...r.guesses.map((g) => g.rank));
     return {
       guess_number: r.guesses.length,
-      guesses_left: MAX - r.guesses.length,
+      guesses_left: MAX_ROUND_GUESSES - r.guesses.length,
       rank,
       best_rank: best,
       total: TOTAL,
@@ -218,9 +210,8 @@ export const mockApi: Api = {
     let line: string;
     if (moment === "hint") {
       if (r.over) throw new Error("round over");
-      const hint = L.hint[r.hintsUsed];
-      if (hint === undefined) throw new Error("no hints left");
-      line = hint;
+      if (r.hintsUsed >= MAX_ROUND_HINTS) throw new Error("no hints left");
+      line = L.hint[0];
       r.hintsUsed++;
     } else {
       line = moment === "end"
@@ -229,7 +220,7 @@ export const mockApi: Api = {
     }
     return {
       line,
-      hints_left: L.hint.length - r.hintsUsed,
+      hints_left: MAX_ROUND_HINTS - r.hintsUsed,
       events: [{
         model: "mistral-large-4",
         step: "write_line",
@@ -253,7 +244,7 @@ export const mockApi: Api = {
       guesses: r.guesses,
       won: r.won,
       hints_used: r.hintsUsed,
-      share: `Hot / Cold · ${r.won ? r.guesses.length : "X"}/${MAX}\n${squares}`,
+      share: `Hot / Cold · ${r.won ? r.guesses.length : "X"}/${MAX_ROUND_GUESSES}\n${squares}`,
       events: [],
     };
   },
