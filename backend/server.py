@@ -234,6 +234,13 @@ CATEGORY_FR = {"an animal": "un animal", "food": "de la nourriture", "a plant": 
                "a vehicle": "un véhicule", "a building": "un bâtiment", "a landscape": "un paysage"}
 
 
+# Le Chonk's first line: "I hid a photo of …". Drinks are filed as food, so food says "or a drink".
+INTRO_OF = {"an animal": ("an animal", "d'un animal"), "food": ("food or a drink", "de nourriture ou de boisson"),
+            "a plant": ("a plant", "d'une plante"), "an object": ("an object", "d'un objet"),
+            "a vehicle": ("a vehicle", "d'un véhicule"), "a building": ("a building", "d'un bâtiment"),
+            "a landscape": ("a landscape", "d'un paysage")}
+
+
 def L(lang: str, en: str, fr: str) -> str:
     """Event texts for the How it works panel, in the player's language."""
     return fr if lang == "fr" else en
@@ -564,11 +571,14 @@ def chonk_line(r: Round, moment: str) -> tuple[str, list[dict]]:
                else f"What the photo shows (never quote it): {about(meta)}\n")
     context += f"\nPlayer's guesses so far, oldest first:\n{history}\n\nClues you already gave:\n{given}\n\n"
     if moment == "intro":
-        # Fixed line, no model and no category: the player starts from nothing and asks for hints.
-        line = L(r.lang, "I hid a photo. What is it?", "J'ai caché une photo. C'est quoi ?")
+        # Fixed line, no model: only the category, so the player knows where to start. Hints come on request.
+        en_cat = (meta.get("category") or {}).get("en") or GROUP_CATEGORY.get(meta.get("group", ""), "")
+        of = INTRO_OF.get(en_cat)
+        line = (L(r.lang, f"I hid a photo of {of[0]}. What is it?", f"J'ai caché une photo {of[1]}. C'est quoi ?") if of
+                else L(r.lang, "I hid a photo. What is it?", "J'ai caché une photo. C'est quoi ?"))
         return line, [ev("system", "intro",
-                         L(r.lang, "Le Chonk's first line is always the same. Hints come from Mistral Large 4 when you ask",
-                           "La première phrase de Le Chonk est toujours la même. Les indices viennent de Mistral Large 4 quand tu les demandes"),
+                         L(r.lang, "Le Chonk's first line only says the category. Hints come from Mistral Large 4 when you ask",
+                           "La première phrase de Le Chonk dit seulement la catégorie. Les indices viennent de Mistral Large 4 quand tu les demandes"),
                          0, output=line)]
     if moment == "guess":
         last = r.guesses[-1]

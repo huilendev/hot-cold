@@ -139,7 +139,7 @@ const en: Strings = {
   answerWas: (a) => `It was: ${a}.`,
   guessFeedback: makeGuessFeedback(enLabels, {
     advice: {
-      freezing: "Try a different category.",
+      freezing: "Way off. Try something very different.",
       cold: "Try a different subject.",
       warm: "Keep the strongest detail.",
       hot: "Try a more specific name for the subject.",
@@ -229,7 +229,7 @@ const fr: Strings = {
   answerWas: (a) => `C'était : ${a}.`,
   guessFeedback: makeGuessFeedback(frLabels, {
     advice: {
-      freezing: "Essaie une autre catégorie.",
+      freezing: "Très loin. Essaie quelque chose de très différent.",
       cold: "Essaie un autre sujet.",
       warm: "Garde le détail le plus marquant.",
       hot: "Essaie de nommer le sujet plus précisément.",
