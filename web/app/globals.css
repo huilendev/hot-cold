@@ -231,6 +231,24 @@ input {
   justify-content: flex-end;
 }
 
+@media (width < 48rem) {
+  .stage[data-title-screen] > .bar {
+    padding-block-start: var(--space-2);
+  }
+
+  .stage[data-title-screen] > .bar > .brand,
+  .stage[data-title-screen] .bar-home-help {
+    display: none;
+  }
+
+  .stage[data-title-screen] .bar-actions {
+    inline-size: 100%;
+    gap: var(--space-2);
+    flex-wrap: nowrap;
+    justify-content: space-between;
+  }
+}
+
 /* ---------- Status and history ---------- */
 
 .note,

@@ -119,6 +119,7 @@
 
 .brand {
   --expression-duration: 200ms;
+  --home-mascot-width: clamp(var(--space-16), 20vw, 16rem);
   --title-divider-fallback: 1em;
   --title-divider-start: var(--space-1);
   --title-divider-end: var(--space-1);
@@ -129,7 +130,7 @@
 }
 
 .brand > span {
-  width: clamp(var(--space-16), 20vw, 16rem);
+  width: var(--home-mascot-width);
 }
 
 .rayField {
@@ -177,7 +178,7 @@
 
 @supports (font-size: round(nearest, 10vw, 0.25rem)) {
   .brand > span {
-    width: round(nearest, clamp(var(--space-16), 20vw, 16rem), var(--space-1));
+    width: round(nearest, var(--home-mascot-width), var(--space-1));
   }
 }
 
@@ -302,6 +303,74 @@
 
   .controls {
     margin-block-start: var(--space-40);
+  }
+}
+
+@media (48rem <= width <= 104rem) and (height < 64rem) {
+  .home {
+    --home-shortfall: calc(64rem - 100svh);
+    --home-title-width-size: var(--text-display);
+  }
+
+  .brand {
+    --home-title-height-cap: max(6rem, calc(11.5rem - var(--home-shortfall) * 0.23));
+    --home-mascot-height-cap: calc(16rem - var(--home-shortfall) * 0.32);
+    --home-mascot-width: clamp(7rem, min(20vw, var(--home-mascot-height-cap)), 16rem);
+    --text-display: min(var(--home-title-width-size), var(--home-title-height-cap));
+  }
+
+  @supports (font-size: round(down, 10vw, 0.25rem)) {
+    .brand {
+      --text-display: round(down, min(var(--home-title-width-size), var(--home-title-height-cap)), var(--space-1));
+    }
+  }
+
+  .controls {
+    margin-block-start: max(var(--space-12), calc(var(--space-32) - var(--home-shortfall) * 0.2));
+  }
+}
+
+@media (width < 48rem) {
+  .content {
+    container-type: inline-size;
+  }
+
+  .brand {
+    --home-mascot-width: clamp(2.75rem, 15vw, 7.25rem);
+    /* The wordmark uses just under 5.22em at its current tracking. */
+    --text-display: min(14vw, calc((100cqi - var(--home-mascot-width) - var(--space-2)) / 5.22));
+  }
+
+  .brand > span {
+    width: var(--home-mascot-width);
+  }
+
+  .controls {
+    margin-block-start: clamp(var(--space-12), 9svh, var(--space-20));
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .actions > button {
+    --button-padding-inline: var(--space-3);
+    --button-text-size: var(--text-body);
+    flex: 1 0 auto;
+    max-inline-size: 100%;
+  }
+}
+
+@media (width <= 22.5rem) {
+  .home {
+    --brand-clearance: 16rem;
+  }
+}
+
+@media (width <= 22.5rem) and (height < 42rem) {
+  .home {
+    padding-block-end: var(--space-4);
   }
 }
 

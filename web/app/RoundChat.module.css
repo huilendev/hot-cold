@@ -9,7 +9,7 @@
   --message-tail: clamp(0.375rem, 1.25cqi, 0.5rem);
   --sender-gap: var(--space-1);
   position: relative;
-  min-block-size: 14rem;
+  min-block-size: var(--conversation-min-height, 14rem);
   align-self: stretch;
   container: round-conversation / inline-size;
 }
@@ -64,7 +64,7 @@
 }
 
 .reply {
-  --avatar-size: clamp(3rem, 20cqi, 7.75rem);
+  --avatar-size: clamp(3rem, 20cqi, var(--conversation-avatar-max, 7.75rem));
   display: grid;
   grid-template-columns: var(--avatar-size) minmax(0, 1fr);
   grid-template-rows: max-content auto;
@@ -218,7 +218,7 @@
 }
 
 .composer {
-  --speech-height: 3.75rem;
+  --speech-height: var(--composer-height, 3.75rem);
   --speech-padding-block: 0px;
   align-items: center;
 }
@@ -247,7 +247,7 @@
   --button-padding-inline: var(--space-1);
   --button-text-size: var(--text-xs);
   min-inline-size: 0;
-  min-block-size: 2.75rem;
+  min-block-size: var(--round-action-height, 2.75rem);
 }
 
 .actions > button > :first-child {
@@ -258,11 +258,6 @@
 @container round-composer (width < 15rem) {
   .actions {
     gap: var(--space-1);
-  }
-
-  .actions > button {
-    --button-padding-inline: 0;
-    --button-text-size: clamp(0.5625rem, 4.7cqi, var(--text-xs));
   }
 }
 
@@ -281,20 +276,20 @@
 .terminal {
   --button-text-size: var(--text-body);
   inline-size: 100%;
-  min-block-size: 2.75rem;
+  min-block-size: var(--round-action-height, 2.75rem);
 }
 
 @supports (width: round(nearest, 10cqi, 0.25rem)) {
   .composer {
-    --speech-height: round(nearest, clamp(3.75rem, 12cqi, 4.5rem), var(--space-1));
+    --speech-height: var(--composer-height, round(nearest, clamp(3.75rem, 12cqi, 4.5rem), var(--space-1)));
   }
 
   .actions > button {
-    min-block-size: round(nearest, clamp(2.75rem, 10cqi, var(--space-14)), var(--space-1));
+    min-block-size: var(--round-action-height, round(nearest, clamp(2.75rem, 10cqi, var(--space-14)), var(--space-1)));
   }
 
   .terminal {
-    min-block-size: round(nearest, clamp(2.75rem, 5vw, var(--space-14)), var(--space-1));
+    min-block-size: var(--round-action-height, round(nearest, clamp(2.75rem, 5vw, var(--space-14)), var(--space-1)));
   }
 }
 
@@ -323,12 +318,53 @@
     --speech-height: var(--space-12);
   }
 
+  .actions {
+    gap: var(--space-2);
+  }
+
+  .actions > button {
+    --button-padding-inline: var(--space-2);
+    --button-text-size: 0.875rem;
+  }
+
   .actions > button > :first-child {
     white-space: nowrap;
   }
+
+  @container round-composer (width < 17rem) {
+    .actions {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .actions > button:first-child {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @container round-composer (width < 20.25rem) {
+    :global([lang="fr"]) .actions {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    :global([lang="fr"]) .actions > button:first-child {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @container round-composer (width < 13rem) {
+    :global([lang="fr"]) .actions {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @container round-composer (width >= 22.5rem) {
+    .actions > button {
+      --button-text-size: var(--text-body);
+    }
+  }
 }
 
-@media (width <= 22.5rem) {
+@media (width < 48rem) and (height <= 44rem) {
   .chat {
     min-block-size: 8.5rem;
   }
