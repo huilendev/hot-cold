@@ -337,7 +337,7 @@ export default function Game() {
           </Button>
           <Button
             variant="tertiary"
-            className={playing ? buttonStyles.helpToggle : undefined}
+            className={playing ? buttonStyles.helpToggle : "bar-home-help"}
             onClick={toggleHelp}
             aria-expanded={playing ? drawer : homeHelpOpen}
             aria-controls={playing ? "how" : "home-how"}

@@ -161,6 +161,46 @@
   }
 }
 
+@media (48rem <= width <= 104rem) and (height < 64rem) {
+  .stage:has(.play) {
+    --play-gutters: clamp(var(--space-16), 14vw, 14rem);
+  }
+
+  .play {
+    --text-heading: var(--text-body);
+    --text-title: 1.125rem;
+    --meter-width: clamp(3.25rem, 7.2svh, 4rem);
+    --meter-extension: clamp(var(--space-2), 1.5svh, var(--space-4));
+    --turn-gap: var(--space-3);
+    --board-gap: clamp(var(--space-4), 3svh, var(--space-6));
+    --photo-height: clamp(19rem, 100svh - 25rem, 34rem);
+    --conversation-min-height: 10rem;
+    --conversation-avatar-max: 6rem;
+    --composer-height: 3.25rem;
+    --round-action-height: var(--space-12);
+    /* Budget two 4:3 columns and their gutters from the available height. */
+    width: min(76rem, 100% - var(--play-gutters), calc(var(--photo-height) * 8 / 3 + var(--meter-width) + 2 * var(--board-gap)));
+    padding-block: var(--space-3) calc(var(--meter-extension) + var(--space-3));
+  }
+
+  .play-board {
+    min-block-size: 0;
+    column-gap: var(--board-gap);
+  }
+
+  .play .picture {
+    align-self: start;
+  }
+
+  .round-header {
+    --text-display: clamp(2.5rem, 6.25svh, 3.75rem);
+    --heart-width: var(--space-6);
+    --heart-slot: var(--space-8);
+    gap: var(--space-2);
+    margin-block-end: calc(var(--meter-extension) + var(--space-5));
+  }
+}
+
 @media (width < 48rem) {
   .stage:has(.play) {
     height: auto;
@@ -168,7 +208,7 @@
   }
 
   .stage:has(.play) > .bar {
-    padding: var(--space-2) var(--space-2) 0;
+    padding: var(--space-2) var(--space-3) 0;
   }
 
   .stage:has(.play) > .bar > .brand {
@@ -177,44 +217,69 @@
 
   .stage:has(.play) .bar-actions {
     --text-body: 0.875rem;
-    gap: 0;
+    inline-size: 100%;
+    flex-wrap: nowrap;
+    gap: var(--space-2);
   }
 
   .stage:has(.play) .bar-actions > :is(button, a) {
     padding-inline: var(--space-1);
+    white-space: nowrap;
+  }
+
+  .stage:has(.play) .bar-actions > a {
+    margin-inline-end: auto;
   }
 
   .play {
-    --meter-extension: var(--space-2);
+    --meter-extension: 0px;
     --meter-width: 2.75rem;
+    --meter-column: calc(var(--meter-width) / 2 + var(--space-12));
     --turn-gap: var(--space-2);
     display: grid;
     grid-template-rows: auto minmax(min-content, 1fr);
-    width: min(43rem, 100% - var(--space-12), max(17rem, 50dvh + var(--space-12)));
-    padding-block: var(--space-2) calc(var(--meter-extension) + var(--space-2));
+    width: min(43rem, 100%, max(17rem, 50dvh + var(--meter-column) + 2 * var(--space-3)));
+    padding-block: var(--space-5) var(--space-3);
+    padding-inline: var(--space-3);
   }
 
   .round-header {
-    --text-display: clamp(var(--text-xl), 10vw, 3rem);
+    --text-display: clamp(var(--text-body), 8.5cqi, 3rem);
+    --heart-slot: clamp(0.9375rem, 6.25cqi, var(--space-7));
+    --heart-width: calc(var(--heart-slot) - var(--space-1));
+    container-type: inline-size;
+    flex-direction: row;
+    justify-content: space-between;
     gap: var(--space-1);
     margin-block-end: var(--space-3);
   }
 
+  .round-header .lives-readout .hearts {
+    flex-wrap: nowrap;
+  }
+
+  .round-header .hearts > .life-slot {
+    block-size: max(var(--space-6), var(--heart-slot));
+  }
+
   .play-board {
-    grid-template-columns: var(--space-12) minmax(0, 1fr);
+    grid-template-columns: var(--meter-column) minmax(0, 1fr);
     grid-template-rows: auto minmax(min-content, 1fr);
     grid-template-areas: "meter photo" "meter chat";
     min-block-size: 0;
-    gap: var(--turn-gap) 0;
+    gap: var(--space-3) 0;
   }
 
   .play .picture {
     align-self: start;
-    border-radius: var(--radius) var(--radius) 0 0;
+  }
+
+  .play .round-actions {
+    padding-inline-end: 0;
   }
 
   .play-board > .thermo {
-    inset-inline-start: 0;
+    inset-inline-start: calc(var(--meter-width) / 2);
   }
 }
 
