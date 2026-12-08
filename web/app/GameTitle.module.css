@@ -13,10 +13,12 @@
   white-space: nowrap;
 }
 
-.hot,
+.hot {
+  color: color-mix(in srgb, var(--hot) calc(100% * var(--home-hot-weight, 0)), var(--ink));
+}
+
 .cold {
-  position: relative;
-  transition: color var(--expression-duration) var(--ease-out);
+  color: color-mix(in srgb, var(--cold) calc(100% * var(--home-cold-weight, 0)), var(--ink));
 }
 
 .divider {
@@ -28,33 +30,5 @@
 @supports (font-size: round(nearest, 10vw, 0.25rem)) {
   .divider {
     font-size: round(nearest, 0.76em, var(--space-1));
-  }
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .hot::before,
-  .cold::before {
-    content: "";
-    position: absolute;
-    inset-block: -0.24em;
-    inset-inline: -0.1em;
-  }
-
-  .hot::before { inset-inline-start: -0.24em; }
-  .cold::before { inset-inline-end: -0.24em; }
-
-  .hot:hover {
-    color: var(--hot);
-  }
-
-  .cold:hover {
-    color: var(--cold);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hot,
-  .cold {
-    transition: none;
   }
 }

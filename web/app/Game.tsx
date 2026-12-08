@@ -224,7 +224,7 @@ export default function Game() {
       });
       // The result is immediate. The optional model turn can arrive in the log afterwards.
       logEvents(result.group, rev.events);
-      if (result.reason !== "legacy-exhaustion") void askChonk(roundId, result.group);
+      if (rev.guesses.length > 0 && result.reason !== "legacy-exhaustion") void askChonk(roundId, result.group);
     } catch {
       setEnding((active) => active && { ...active, needsRetry: true });
       addMessage(result.exchangeId, { kind: "error", text: t.error });
@@ -318,7 +318,8 @@ export default function Game() {
       <header className="bar" inert={drawer}>
         <span className="brand">{t.title}</span>
         <nav className="bar-actions">
-          <a className={`${buttonStyles.button} ${buttonStyles.tertiary}`} href="https://huggingface.co/mistralai/spaces" target="_blank" rel="noopener noreferrer">
+          <a className={`${buttonStyles.button} ${buttonStyles.tertiary} ${buttonStyles.huggingFace}`} href="https://huggingface.co/mistralai/spaces" target="_blank" rel="noopener noreferrer">
+            <span className={buttonStyles.huggingFaceIcon} aria-hidden="true" />
             Hugging Face
           </a>
           <div className={buttonStyles.languageSwitch} role="group" aria-label={t.language}>
@@ -407,6 +408,19 @@ export default function Game() {
             recordedGuesses={recordedGuesses}
           />
           <div className="play-board">
+            <Thermometer
+              key={`meter-${roundId}`}
+              step={step}
+              band={current?.label}
+              title={t.thermo}
+              bandText={current ? t.labels[current.label] : undefined}
+              valueText={current ? t.temperatureReading(current.label, step) : undefined}
+              previous={previous?.step}
+              previousBand={previous?.label}
+              previousBandText={previous ? t.labels[previous.label] : undefined}
+              previousValueText={previous ? t.temperatureReading(previous.label, previous.step) : undefined}
+              celebrating={won}
+            />
             <section className="picture" data-won={won || undefined}>
               <MosaicView
                 key={roundId}
@@ -452,8 +466,8 @@ export default function Game() {
                         variant="danger"
                         onClick={giveUp}
                         aria-label={t.giveUp}
-                        title={t.giveUp}
-                        disabled={busy || thinking || guesses.length === 0}
+                        tooltip={t.giveUp}
+                        disabled={busy || thinking}
                       >
                         <svg className={roundChatStyles.actionIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                           <use href="/chat-icons.svg#give-up" />
@@ -465,7 +479,7 @@ export default function Game() {
                         onClick={askHint}
                         aria-controls="round-conversation"
                         aria-label={t.hint(hintsLeft)}
-                        title={t.hintButton(hintsLeft)}
+                        tooltip={t.hintButton(hintsLeft)}
                         disabled={hintsLeft <= 0 || thinking || busy}
                       >
                         <svg className={roundChatStyles.actionIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -497,20 +511,6 @@ export default function Game() {
                 )}
               </div>
             </div>
-
-            <Thermometer
-              key={`meter-${roundId}`}
-              step={step}
-              band={current?.label}
-              title={t.thermo}
-              bandText={current ? t.labels[current.label] : undefined}
-              valueText={current ? t.temperatureReading(current.label, step) : undefined}
-              previous={previous?.step}
-              previousBand={previous?.label}
-              previousBandText={previous ? t.labels[previous.label] : undefined}
-              previousValueText={previous ? t.temperatureReading(previous.label, previous.step) : undefined}
-              celebrating={won}
-            />
           </div>
         </main>
       )}

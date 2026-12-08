@@ -40,7 +40,7 @@ export default function Home({ title, helpOpen, rules, helpTitle, actions, child
         </div>
         <div className={styles.brand}>
           <Chonk size="hero" />
-          <GameTitle title={title} interactive />
+          <GameTitle title={title} />
         </div>
         <div className={styles.controls}>
           {actions && <div className={styles.actions}>{actions}</div>}

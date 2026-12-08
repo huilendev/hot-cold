@@ -221,6 +221,7 @@
 
 .composer {
   --composer-control-size: var(--space-12);
+  --tooltip-position: static;
   --speech-padding-block: var(--space-3);
   --speech-padding-inline: var(--space-3);
   grid-template-columns: minmax(0, 1fr) max-content;
@@ -250,7 +251,7 @@
   gap: var(--space-2);
 }
 
-.actions > button {
+.actions button {
   --button-padding-inline: var(--space-2);
   min-inline-size: var(--composer-control-size);
   min-block-size: var(--composer-control-size);
@@ -263,7 +264,7 @@
   fill: currentColor;
 }
 
-.actions > button:disabled .actionIcon {
+.actions button:disabled .actionIcon {
   opacity: 0.55;
 }
 
@@ -334,7 +335,7 @@
 
 @media (width < 48rem) and (height <= 44rem) {
   .chat {
-    min-block-size: 8.5rem;
+    min-block-size: var(--conversation-min-height, 8.5rem);
   }
 }
 

@@ -57,7 +57,7 @@
 }
 
 .shell[data-open] .drawer {
-  transform: translateX(0);
+  transform: translate(0);
 }
 
 .header {
@@ -296,6 +296,23 @@
 
   .content > * + * {
     padding-block-start: var(--space-5);
+  }
+}
+
+@media (width < 48rem) {
+  .drawer {
+    inset-block: auto 0;
+    inset-inline: 0;
+    inline-size: auto;
+    max-block-size: min(85dvh, calc(100% - max(var(--space-8), env(safe-area-inset-top))));
+    border-left: 0;
+    border-block-start: 1px solid var(--line);
+    border-radius: var(--radius) var(--radius) 0 0;
+    transform: translateY(calc(100% + var(--space-6)));
+  }
+
+  .header {
+    padding-block-start: var(--space-2);
   }
 }
 

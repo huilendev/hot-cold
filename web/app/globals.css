@@ -149,14 +149,24 @@ input {
   transition: background-color 220ms ease-out;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .stage[data-title-screen]:has([data-home-tone="hot"]:hover) {
-    --pattern-warm-color: color-mix(in srgb, var(--hot) 26%, var(--paper));
-  }
+@property --home-temperature {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
 
-  .stage[data-title-screen]:has([data-home-tone="cold"]:hover) {
-    --pattern-cold-color: color-mix(in srgb, var(--cold) 26%, var(--paper));
+@media (prefers-reduced-motion: no-preference) {
+  .stage[data-title-screen] {
+    --home-hot-weight: max(0, var(--home-temperature));
+    --home-cold-weight: max(0, calc(-1 * var(--home-temperature)));
+    animation: home-temperature-cycle 6s var(--ease) infinite;
   }
+}
+
+@keyframes home-temperature-cycle {
+  0%, 50%, 100% { --home-temperature: 0; }
+  6%, 44% { --home-temperature: 1; }
+  56%, 94% { --home-temperature: -1; }
 }
 
 .stage[data-title-screen] > main {

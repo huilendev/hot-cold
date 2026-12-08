@@ -238,28 +238,6 @@
   }
 }
 
-/* On stacked boards the left side of the gauge is the screen edge. */
-@media (width < 48rem) {
-  .channel {
-    --band-gap: var(--space-1);
-  }
-
-  .bandLevel,
-  .currentMark,
-  .previous {
-    inset-inline: calc(50% + var(--tube-width) / 2 + var(--band-gap)) auto;
-  }
-
-  .previous::before {
-    inset-inline: 0 auto;
-  }
-
-  .band {
-    right: auto;
-    left: 100%;
-  }
-}
-
 .rail,
 .segments,
 .pixels {
@@ -398,6 +376,169 @@
 
     to {
       top: calc(-1 * var(--detail-size));
+    }
+  }
+}
+
+@media (width < 48rem) {
+  .gauge {
+    --bulb-size: 2.5rem;
+    --detail-size: 3px;
+    --rail-end: calc(var(--tube-width) * 0.26 + var(--space-1));
+    /* Reserve the second line for the reading and the previous-guess button. */
+    block-size: 4.25rem;
+    overflow-x: clip;
+  }
+
+  .case {
+    bottom: auto;
+    height: var(--bulb-size);
+  }
+
+  .bulb {
+    inset: 0 auto auto 0;
+    transform: rotate(90deg);
+  }
+
+  .tube {
+    inset: calc((var(--bulb-size) - var(--tube-width)) / 2) var(--space-1) auto calc(var(--bulb-size) - 2px);
+    width: auto;
+    height: var(--tube-width);
+    border-radius: 0 999px 999px 0;
+    transform: none;
+  }
+
+  .tube::before {
+    inset: var(--stroke) var(--stroke) var(--stroke) 0;
+  }
+
+  .reservoir {
+    inset: calc(var(--bulb-size) * 0.135) auto auto calc(var(--bulb-size) * 0.135);
+    transform: none;
+  }
+
+  .score {
+    font-size: var(--text-body);
+  }
+
+  .channel {
+    --band-gap: var(--space-1);
+    --mark-top: calc(50% + var(--tube-width) / 2 + var(--band-gap));
+    inset: calc((var(--bulb-size) - var(--rail-width)) / 2) var(--rail-end) auto var(--rail-start);
+    width: auto;
+    height: var(--rail-width);
+    transform: none;
+  }
+
+  .rail {
+    border-radius: 0 999px 999px 0;
+  }
+
+  .fluid {
+    inset: 0 calc(100% - var(--fill-end)) 0 0;
+  }
+
+  .fluid::before {
+    inset: 0 var(--meniscus-depth) 0 0;
+  }
+
+  .meniscus {
+    inset: 0 0 0 auto;
+    inline-size: calc(2 * var(--meniscus-depth));
+    block-size: auto;
+    border-radius: 0 var(--meniscus-depth) var(--meniscus-depth) 0 / 0 50% 50% 0;
+    transform-origin: right center;
+  }
+
+  .segments {
+    flex-direction: row;
+  }
+
+  .segment {
+    min-width: 0;
+  }
+
+  .segment:not(:last-child)::before,
+  .segment:not(:last-child)::after {
+    right: 0;
+    left: auto;
+    width: var(--stroke);
+    height: var(--detail-size);
+    translate: 50% 0;
+  }
+
+  .segment:not(:last-child)::before {
+    top: auto;
+    bottom: calc(100% + 1px);
+  }
+
+  .segment:not(:last-child)::after {
+    top: calc(100% + 1px);
+  }
+
+  .bandLevel {
+    inset: 0;
+    inline-size: auto;
+    transform: translateX(calc(100% * var(--reading-level)));
+  }
+
+  .band {
+    inset: calc(var(--mark-top) + var(--mark-width)) auto auto 0;
+    /* Center under its tick, stopping at the outer edge near a full reading. */
+    translate: min(-50%, calc(100cqw * (1 - var(--reading-level)) + var(--rail-end) - 100%)) 0;
+    rotate: none;
+    writing-mode: horizontal-tb;
+  }
+
+  .currentMark,
+  .previous {
+    right: auto;
+    top: var(--mark-top);
+    bottom: auto;
+    translate: -50% 0;
+  }
+
+  .currentMark {
+    left: var(--fill-end);
+    inline-size: var(--stroke);
+    block-size: var(--mark-width);
+  }
+
+  .previous {
+    left: calc(100% * var(--previous-level));
+    inline-size: 1.5rem;
+  }
+
+  .previous::before {
+    inset: 0 auto auto 50%;
+    inline-size: 0;
+    block-size: var(--mark-width);
+    border-block-start: 0;
+    border-inline-start: 2px solid var(--outline);
+    translate: -50% 0;
+  }
+
+  .previous:focus-visible::before {
+    border-color: var(--line-control);
+  }
+}
+
+@media (width < 48rem) and (prefers-reduced-motion: no-preference) {
+  .fluid {
+    transition-property: right;
+  }
+
+  .currentMark {
+    transition-property: left;
+  }
+
+  .meter[data-filled]:not([data-full]) .meniscus {
+    animation-name: ripple-horizontal;
+  }
+
+  @keyframes ripple-horizontal {
+    to {
+      transform: scaleX(0.72);
     }
   }
 }

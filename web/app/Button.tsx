@@ -6,6 +6,7 @@ type ButtonProps = ComponentPropsWithRef<"button"> & {
   size?: "default" | "large";
   loading?: boolean;
   loadingLabel?: string;
+  tooltip?: string;
 };
 
 export default function Button({
@@ -17,15 +18,18 @@ export default function Button({
   variant = "secondary",
   size = "default",
   type = "button",
+  title,
+  tooltip,
   ...props
 }: ButtonProps) {
   const classes = [styles.button, styles[variant], size === "large" && styles.large, loading && styles.loading, className];
 
-  return (
+  const button = (
     <button
       {...props}
       className={classes.filter(Boolean).join(" ")}
       type={type}
+      title={tooltip ? undefined : title}
       disabled={disabled || loading}
       aria-busy={loading || props["aria-busy"]}
       aria-label={loading && loadingLabel ? loadingLabel : props["aria-label"]}
@@ -39,5 +43,16 @@ export default function Button({
         </span>
       )}
     </button>
+  );
+
+  if (!tooltip) return button;
+
+  return (
+    <span className={styles.tooltipTarget}>
+      {button}
+      <span className={styles.tooltip} aria-hidden="true">
+        <span>{tooltip}</span>
+      </span>
+    </span>
   );
 }

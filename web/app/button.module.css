@@ -44,6 +44,42 @@
   transform: translateY(var(--button-content-offset, round(nearest, 0.08em, 1px)));
 }
 
+.tooltipTarget {
+  position: var(--tooltip-position, relative);
+  display: inline-flex;
+  justify-content: center;
+}
+
+.tooltip {
+  position: absolute;
+  z-index: 1;
+  inset-block-end: 100%;
+  display: none;
+  inline-size: max-content;
+  padding-block-end: var(--space-2);
+  pointer-events: none;
+}
+
+.tooltip > span {
+  display: block;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--space-1);
+  background: var(--ink);
+  color: var(--surface);
+  font: 600 var(--text-meta)/var(--leading-compact) var(--font-text), system-ui, sans-serif;
+}
+
+@media (min-width: 48rem) and (hover: hover) and (pointer: fine) {
+  .tooltipTarget > button:disabled {
+    pointer-events: none;
+  }
+
+  .tooltipTarget:hover > .tooltip,
+  .tooltipTarget > button:focus-visible + .tooltip {
+    display: block;
+  }
+}
+
 .loading {
   cursor: progress;
 }
@@ -203,6 +239,19 @@
 
 .button.tertiary .content {
   transform: none;
+}
+
+.huggingFace {
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+.huggingFaceIcon {
+  flex: none;
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  background: currentColor;
+  mask: url("/logos/hugging-face.svg") center / contain no-repeat;
 }
 
 .languageSwitch {
