@@ -1,0 +1,113 @@
+.chonk {
+  aspect-ratio: 1;
+  display: block;
+  flex: none;
+  position: relative;
+}
+
+.avatar {
+  --lift: 2px;
+  width: clamp(4.25rem, 8vw, 7.5rem);
+}
+
+.hero {
+  --lift: 5px;
+  width: clamp(9.125rem, 17vw, 13rem);
+}
+
+.chonk::before,
+.sprite,
+.sprite > span {
+  inset: 0;
+  position: absolute;
+}
+
+.chonk::before,
+.sprite > span {
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  image-rendering: pixelated;
+}
+
+/* The final two painted rows are shared by all three expressions. */
+.chonk::before {
+  animation: shadowIdle 4.8s step-end infinite;
+  background-image: url("/chonk-neutral.png");
+  clip-path: inset(83.333% 0 8.333%);
+  content: "";
+  transform-origin: 50% 87.5%;
+}
+
+.sprite {
+  animation: chonkIdle 4.8s step-end infinite;
+  transform-origin: 50% 79.167%;
+}
+
+.sprite > span {
+  clip-path: inset(0 0 20.833%);
+}
+
+.neutral {
+  background-image: url("/chonk-neutral.png");
+  opacity: var(--chonk-neutral, 1);
+}
+
+.neutral::after {
+  animation: blink 4.8s steps(1, end) infinite;
+  background: url("/chonk-blink.png") center / contain no-repeat;
+  content: "";
+  inset: 0;
+  opacity: 0;
+  position: absolute;
+}
+
+.hot {
+  background-image: url("/chonk-hot.png");
+  opacity: var(--chonk-hot, 0);
+}
+
+.cold {
+  background-image: url("/chonk-cold.png");
+  opacity: var(--chonk-cold, 0);
+}
+
+.avatar[data-expression="hot"] {
+  --chonk-neutral: 0;
+  --chonk-hot: 1;
+}
+
+.avatar[data-expression="cold"] {
+  --chonk-neutral: 0;
+  --chonk-cold: 1;
+}
+
+@keyframes chonkIdle {
+  0%, 46%, 63%, 100% { transform: none; }
+  24% { transform: translateY(-1px); }
+  48% { transform: scaleY(0.955); }
+  52% { transform: translateY(calc(-1 * var(--lift))) scaleY(1.015); }
+  57% { transform: translateY(calc(-0.6 * var(--lift))); }
+  60% { transform: scaleY(0.975); }
+  79% { transform: translateY(-1px); }
+}
+
+@keyframes shadowIdle {
+  0%, 48%, 63%, 100% { transform: none; }
+  52% { transform: scaleX(0.9); }
+  57% { transform: scaleX(0.95); }
+  60% { transform: scaleX(1.025); }
+}
+
+@keyframes blink {
+  0%, 68.5%, 100% { opacity: 0; }
+  66% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chonk::before,
+  .sprite,
+  .neutral::after {
+    animation: none;
+  }
+}

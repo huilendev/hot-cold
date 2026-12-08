@@ -1,40 +1,98 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { api, img } from "@/lib/api";
-import { heatColor, heatFromRank, IDLE_BG, inkFor, SQUARE } from "@/lib/heat";
-import { formatNumber, STRINGS } from "@/lib/i18n";
-import type { ChonkMoment, GameEvent, GuessResponse, Health, Image, Label, Lang, Mosaic, RevealResponse } from "@/lib/types";
+import { heatFromRank, temperatureStep } from "@/lib/heat";
+import { STRINGS } from "@/lib/i18n";
+import type { GameEvent, GuessResponse, Health, Image, Lang, Mosaic, RevealResponse } from "@/lib/types";
+import Button from "./Button";
+import buttonStyles from "./button.module.css";
+import Home, { GameBackground } from "./Home";
 import HowItWorks, { type LoggedGroup } from "./HowItWorks";
 import MosaicView from "./MosaicView";
+import RoundChat, { type RoundExchange, type RoundMessage } from "./RoundChat";
+import roundChatStyles from "./RoundChat.module.css";
+import RoundHeader from "./RoundHeader";
+import SpeechBubble from "./SpeechBubble";
+import Thermometer from "./Thermometer";
+import WinConfetti from "./WinConfetti";
 
-type Phase = "start" | "loading" | "playing" | "over";
-type Guess = { text: string; rank: number; label: Label; kind?: "text" | "photo"; thumb?: string };
+type Phase = "start" | "playing" | "over";
+type PendingAction = "guess" | "give-up" | "reveal";
+type Guess = RevealResponse["guesses"][number] & { step: number };
+type Ending = { group: string; exchangeId: number; gaveUp?: boolean };
 
+// Start the request immediately, but give a fast response one readable thinking beat.
+async function withThinkingBeat<T>(request: Promise<T>): Promise<T> {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return request;
+  const beat = new Promise<void>((resolve) => window.setTimeout(resolve, 550));
+  const [result] = await Promise.all([request, beat]);
+  return result;
+}
+
+function switchView(update: () => void) {
+  if (!document.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    update();
+    return;
+  }
+
+  document.startViewTransition(() => flushSync(update));
+}
 
 export default function Game() {
   const [lang, setLang] = useState<Lang>("en");
   const [phase, setPhase] = useState<Phase>("start");
+  const [starting, setStarting] = useState(false);
   const [roundId, setRoundId] = useState("");
   const [total, setTotal] = useState(0);
   const [maxGuesses, setMaxGuesses] = useState(8);
   const [guesses, setGuesses] = useState<Guess[]>([]);
   const [last, setLast] = useState<GuessResponse | null>(null);
   const [mosaic, setMosaic] = useState<Mosaic | null>(null);
-  const [line, setLine] = useState("");
+  const [exchanges, setExchanges] = useState<RoundExchange[]>([]);
   const [thinking, setThinking] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [text, setText] = useState("");
   const [hintsLeft, setHintsLeft] = useState(3);
-  const [hints, setHints] = useState<string[]>([]);
+  const [hintCount, setHintCount] = useState(0);
   const [reveal, setReveal] = useState<RevealResponse | null>(null);
-  const [gaveUp, setGaveUp] = useState(false);
+  const [ending, setEnding] = useState<Ending | null>(null);
   const [error, setError] = useState("");
+  const [homeHelpOpen, setHomeHelpOpen] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [log, setLog] = useState<LoggedGroup[]>([]);
 
   const t = STRINGS[lang];
-  const inputRef = useRef<HTMLInputElement>(null);
+  const exchangeId = useRef(0);
+  const header = useRef<HTMLElement>(null);
+  const closeDrawer = useCallback(() => setDrawer(false), []);
+
+  function toggleHelp() {
+    if (phase === "start") setHomeHelpOpen((open) => !open);
+    else setDrawer((open) => !open);
+  }
+
+  useLayoutEffect(() => {
+    const bar = header.current;
+    if (!drawer || !bar) return;
+    const measure = () => bar.style.setProperty("--help-header-height", `${bar.offsetHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [drawer]);
+
+  useEffect(() => {
+    if (!drawer) return;
+    function dismissOutside(event: PointerEvent) {
+      if (event.target instanceof Element && !event.target.closest('#how, [aria-controls="how"]')) {
+        setDrawer(false);
+      }
+    }
+    document.addEventListener("pointerdown", dismissOutside, true);
+    return () => document.removeEventListener("pointerdown", dismissOutside, true);
+  }, [drawer]);
 
   const [health, setHealth] = useState<Health | null>(null);
 
@@ -61,12 +119,24 @@ export default function Game() {
     };
   }, []);
   const preparing = health !== null && !health.ready;
+  const preparingPhotoBank = preparing && !health.status.startsWith("Failed");
 
   const playing = phase === "playing" || phase === "over";
-  const bg = playing && last ? heatColor(last.heat) : IDLE_BG;
-  const ink = inkFor(bg);
-  const bestRank = guesses.length ? Math.min(...guesses.map((g) => g.rank)) : 0;
-  const prev = guesses.length > 1 ? guesses[guesses.length - 2] : null;
+  const busy = pendingAction !== null;
+
+  function beginExchange(message: RoundMessage) {
+    const id = ++exchangeId.current;
+    setExchanges((history) => [...history, { id, lang, messages: [message] }]);
+    return id;
+  }
+
+  const addMessage = useCallback((id: number, message: RoundMessage) => {
+    setExchanges((history) => {
+      const active = history.at(-1);
+      if (active?.id !== id) return history;
+      return [...history.slice(0, -1), { ...active, messages: [...active.messages, message] }];
+    });
+  }, []);
 
   // The How it works panel reads like a chat: each player action, then every model turn it triggered, oldest first.
   const logEvents = useCallback((title: string, events: GameEvent[]) => {
@@ -78,145 +148,263 @@ export default function Game() {
     });
   }, []);
 
-  // Only the latest Le Chonk line is shown: a slow answer to an older guess must not overwrite a newer one.
+  // A response from a previous round must not update the current dialogue or log.
   const chonkSeq = useRef(0);
   const askChonk = useCallback(
-    async (id: string, moment: ChonkMoment, group: string) => {
+    async (id: string, group: string, hint?: { exchangeId: number; number: number }) => {
       const mine = ++chonkSeq.current;
-      setThinking(true);
+      if (hint) setThinking(true);
       try {
-        const res = await api.chonk(id, moment);
-        if (mine === chonkSeq.current) setLine(res.line);
-        logEvents(group, res.events);
-        if (moment === "hint") {
-          setHints((h) => [...h, res.line]);
+        const request = api.chonk(id, hint ? "hint" : "end");
+        const res = await (hint ? withThinkingBeat(request) : request);
+        if (mine !== chonkSeq.current) return;
+        if (hint) {
+          const line = res.line.trim();
+          if (!line) {
+            addMessage(hint.exchangeId, { kind: "error", text: t.error });
+            return;
+          }
+          addMessage(hint.exchangeId, { kind: "chonk", text: line, label: t.hintLabel(hint.number) });
+          setHintCount(hint.number);
           if (typeof res.hints_left === "number") setHintsLeft(res.hints_left);
           else setHintsLeft((n) => n - 1);
         }
+        logEvents(group, res.events);
       } catch {
-        // Le Chonk is optional; the game goes on.
+        if (hint && mine === chonkSeq.current) addMessage(hint.exchangeId, { kind: "error", text: t.error });
       } finally {
-        if (mine === chonkSeq.current) setThinking(false);
+        if (hint && mine === chonkSeq.current) setThinking(false);
       }
     },
-    [logEvents],
+    [addMessage, logEvents, t],
   );
 
   async function start() {
-    setPhase("loading");
+    if (starting) return;
+    setStarting(true);
     setError("");
-    setGuesses([]);
-    setLast(null);
-    setReveal(null);
-    setGaveUp(false);
-    setHints([]);
-    setHintsLeft(3);
-    setText("");
-    setLog([]);
     try {
       const r = await api.round(lang);
-      chonkSeq.current++; // drop any late line from the previous round
-      setRoundId(r.round_id);
-      setTotal(r.total);
-      setMaxGuesses(r.max_guesses);
-      setHintsLeft(r.max_hints ?? 3);
-      setMosaic(r.mosaic ?? null);
-      setLine(r.intro);
-      setPhase("playing");
-      logEvents(t.turnRound, r.events);
-      setTimeout(() => inputRef.current?.focus(), 50);
+      const enterRound = () => {
+        chonkSeq.current++;
+        setRoundId(r.round_id);
+        setTotal(r.total);
+        setMaxGuesses(r.max_guesses);
+        setGuesses([]);
+        setLast(null);
+        setReveal(null);
+        setEnding(null);
+        setThinking(false);
+        setHintCount(0);
+        setHintsLeft(r.max_hints ?? 3);
+        setText("");
+        setHomeHelpOpen(false);
+        setDrawer(false);
+        setLog([]);
+        setMosaic(r.mosaic ?? null);
+        setExchanges([{ id: ++exchangeId.current, lang, messages: [{ kind: "chonk", text: r.intro }] }]);
+        setPhase("playing");
+        setStarting(false);
+        logEvents(t.turnRound, r.events);
+      };
+
+      if (phase === "start") switchView(enterRound);
+      else enterRound();
     } catch {
-      setError(t.error);
-      setPhase("start");
+      if (phase === "start") setError(t.error);
+      else beginExchange({ kind: "error", text: t.error });
+      setStarting(false);
     }
   }
 
-  async function finish(group: string) {
-    const [rev] = await Promise.all([api.reveal(roundId), askChonk(roundId, "end", group)]);
-    logEvents(group, rev.events);
-    setReveal(rev);
-    setPhase("over");
+  async function finish(result: Ending) {
+    setEnding(result);
+    setPendingAction("reveal");
+    try {
+      const rev = await api.reveal(roundId);
+      setReveal(rev);
+      setPhase("over");
+      setEnding(null);
+      addMessage(result.exchangeId, {
+        kind: "chonk",
+        text: rev.won ? t.revealWon(rev.guesses.length) : result.gaveUp ? t.revealGaveUp : t.revealLost,
+        detail: rev.answer ? t.answerWas(rev.answer) : undefined,
+        tone: rev.won ? "found" : undefined,
+      });
+      // The result is immediate. The optional model turn can arrive in the log afterwards.
+      logEvents(result.group, rev.events);
+      void askChonk(roundId, result.group);
+    } catch {
+      addMessage(result.exchangeId, { kind: "error", text: t.error });
+    } finally {
+      setPendingAction(null);
+    }
   }
 
   async function submitGuess(phrase: string, photo?: Image) {
     const clean = phrase.trim().slice(0, 200);
-    if ((!clean && !photo) || busy || phase !== "playing") return;
+    if ((!clean && !photo) || busy || thinking || ending !== null || phase !== "playing") return;
     if (!photo && guesses.some((g) => g.kind !== "photo" && g.text.toLowerCase() === clean.toLowerCase())) {
-      setError(t.dupe);
+      const id = beginExchange({ kind: "player", text: clean });
+      addMessage(id, { kind: "error", text: t.dupe });
       return;
     }
-    setBusy(true);
-    setError("");
+    setPendingAction("guess");
     const shown = photo ? t.photoGuess : clean;
-    const group = shown;
+    const id = beginExchange({ kind: "player", text: shown, photo: photo?.thumb });
+    if (!photo) setText("");
     try {
-      const g = await api.guess(roundId, clean, photo?.id);
+      const g = await withThinkingBeat(api.guess(roundId, clean, photo?.id));
       setLast(g);
       if (g.mosaic) setMosaic(g.mosaic);
+      const score = { rank: g.rank, label: g.label, step: temperatureStep(g.heat, g.label) };
+      const previous = guesses.at(-1);
+      const trend = !previous ? "first" : score.step > previous.step ? "warmer" : score.step < previous.step ? "colder" : "same";
+      addMessage(id, {
+        kind: "chonk",
+        text: t.guessFeedback(score.label, trend, previous?.label !== score.label),
+        reading: t.temperatureReading(score.label, score.step),
+        tone: score.label,
+      });
       setGuesses((p) => [
         ...p,
         photo
-          ? { text: t.photoGuess, rank: g.rank, label: g.label, kind: "photo", thumb: photo.thumb }
-          : { text: clean, rank: g.rank, label: g.label, kind: "text" },
+          ? { ...score, text: t.photoGuess, kind: "photo", thumb: photo.thumb }
+          : { ...score, text: clean, kind: "text" },
       ]);
-      if (!photo) setText("");
-      logEvents(group, g.events);
-      // Le Chonk only talks at the start, when you ask for a hint, and at the end: no slow reaction to every guess.
-      if (g.over) await finish(group);
-      else inputRef.current?.focus();
+      logEvents(shown, g.events);
+      if (g.over) await finish({ group: shown, exchangeId: id });
     } catch {
-      setError(t.error);
+      addMessage(id, { kind: "error", text: t.error });
+      if (!photo) setText(phrase);
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   }
 
   async function askHint() {
-    if (hintsLeft <= 0 || thinking) return;
-    await askChonk(roundId, "hint", t.turnHint(hints.length + 1));
+    if (hintsLeft <= 0 || thinking || busy || ending !== null) return;
+    const number = hintCount + 1;
+    const group = t.turnHint(number);
+    const id = beginExchange({ kind: "player", text: group });
+    await askChonk(roundId, group, { exchangeId: id, number });
   }
 
   async function giveUp() {
-    if (busy) return;
-    setBusy(true);
+    if (busy || thinking || ending !== null) return;
+    setPendingAction("give-up");
+    const id = beginExchange({ kind: "player", text: t.turnGiveUp });
     try {
       await api.giveUp(roundId);
-      setGaveUp(true);
-      await finish(t.turnGiveUp);
+      await finish({ group: t.turnGiveUp, exchangeId: id, gaveUp: true });
     } catch {
-      setError(t.error);
+      addMessage(id, { kind: "error", text: t.error });
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   }
 
-  const totalText = formatNumber(total, lang);
-  const trend =
-    last && prev ? (last.rank < prev.rank ? t.warmer : last.rank > prev.rank ? t.colder : t.same) : "";
+  const recordedGuesses: Guess[] = reveal?.guesses.map((guess, index) => {
+    const played = guesses[index];
+    const step = played?.rank === guess.rank && played.label === guess.label
+      ? played.step
+      : temperatureStep(heatFromRank(guess.rank, total), guess.label);
+    return { ...guess, step };
+  }) ?? guesses;
+  const current = recordedGuesses.at(-1);
+  const step = current?.step ?? 0;
+  const won = last?.won === true || reveal?.won === true;
+  const best = recordedGuesses.reduce((high, guess) => Math.max(high, guess.step), 0);
+  const chatStatus = thinking ? t.thinking : pendingAction === "guess" ? t.guessing
+    : pendingAction === "give-up" ? t.endingRound : pendingAction === "reveal" ? t.revealing : undefined;
+  const remaining = Math.max(0, Math.min(maxGuesses, reveal
+    ? maxGuesses - reveal.guesses.length
+    : last?.guesses_left ?? maxGuesses));
 
   return (
-    <div className="stage" style={{ "--bg": bg, "--ink": ink } as React.CSSProperties}>
-      <header className="bar">
-        {/* On the title screen the big title is enough; the small one shows while playing. */}
-        <span className="brand">{playing ? t.title : ""}</span>
-        <div className="bar-actions">
-          <button className="quiet" onClick={() => setLang(lang === "en" ? "fr" : "en")} lang={lang === "en" ? "fr" : "en"}>
+    <div className="stage" data-title-screen={phase === "start" || undefined} lang={lang} onKeyDown={(event) => {
+      if (homeHelpOpen && event.key === "Escape") setHomeHelpOpen(false);
+    }}>
+      <GameBackground playing={playing} temperature={current?.label} />
+      <header ref={header} className="bar">
+        <span className="brand">{t.title}</span>
+        <nav className="bar-actions">
+          <a className={`${buttonStyles.button} ${buttonStyles.tertiary}`} href="https://huggingface.co/mistralai/spaces" target="_blank" rel="noopener noreferrer">
+            Hugging Face
+          </a>
+          <Button variant="tertiary" onClick={() => setLang(lang === "en" ? "fr" : "en")} lang={lang === "en" ? "fr" : "en"}>
             {t.lang}
-          </button>
-          <button className="quiet strong" onClick={() => setDrawer(true)} aria-expanded={drawer} aria-controls="how">
+          </Button>
+          <Button
+            variant="tertiary"
+            className={playing ? buttonStyles.helpToggle : undefined}
+            onClick={toggleHelp}
+            aria-expanded={playing ? drawer : homeHelpOpen}
+            aria-controls={playing ? "how" : "home-how"}
+          >
             {t.howItWorks}
-          </button>
-        </div>
+          </Button>
+        </nav>
+        {playing && <HowItWorks
+          open={drawer}
+          onClose={closeDrawer}
+          groups={log}
+          rules={t.roundRules}
+          activityTitle={t.activityTitle}
+          title={t.howItWorks}
+          closeLabel={t.close}
+          intro={t.howIntro}
+          empty={t.noEvents}
+          mockNote={api.mock ? t.mockNote : ""}
+          you={t.you}
+          gameName={t.gameName}
+          noModel={t.noModel}
+          thoughtFor={t.thoughtFor}
+          closest={t.closest}
+          photoChoices={phase === "playing" && ending === null && last?.hints.length ? {
+            photos: last.hints,
+            title: t.yourPhraseFound,
+            note: `${t.hintsNote} ${t.pickPhoto}`,
+            label: t.photoGuess,
+            onPick: (photo) => {
+              closeDrawer();
+              void submitGuess("", photo);
+            },
+            isDisabled: (photo) => busy || thinking || guesses.some((g) => g.thumb === photo.thumb),
+          } : undefined}
+        />}
       </header>
 
-      {(phase === "start" || phase === "loading") && (
-        <main className="col intro">
-          <Chonk />
-          <h1 className="game-title">{t.title}</h1>
-          <p className="tagline">{t.pitch}</p>
-          <button className="primary" onClick={start} disabled={phase === "loading" || preparing}>
-            {phase === "loading" ? t.starting : t.start}
-          </button>
+      {phase === "start" && (
+        <Home
+          title={t.title}
+          rules={t.rules}
+          helpTitle={t.howItWorks}
+          helpOpen={homeHelpOpen}
+          actions={(
+            <>
+              <Button
+                variant="primary"
+                size="large"
+                onClick={start}
+                disabled={preparing}
+                loading={starting || preparingPhotoBank}
+                loadingLabel={t.starting}
+              >
+                {t.start}
+              </Button>
+              <Button
+                variant="secondary"
+                size="large"
+                onClick={toggleHelp}
+                aria-expanded={homeHelpOpen}
+                aria-controls="home-how"
+              >
+                {t.howItWorks}
+              </Button>
+            </>
+          )}
+        >
           {preparing && health && (
             <p className="note" role="status">
               {health.status.startsWith("Failed") ? t.failed : t.preparing(health.status, Math.round(health.progress * 100))}
@@ -224,245 +412,113 @@ export default function Game() {
           )}
           {api.mock && <p className="note">{t.mockNote}</p>}
           {error && <p className="error" role="alert">{error}</p>}
-        </main>
+        </Home>
       )}
 
       {playing && (
-        <main className="play">
-          <section className="picture">
-            {mosaic && (
-              <MosaicView
-                mosaic={mosaic}
-                photo={phase === "over" && reveal ? img(reveal.target.url) : undefined}
-                label={t.mosaicLabel}
+        <main className="play" aria-label={t.title}>
+          <RoundHeader
+            lang={lang}
+            roundId={roundId}
+            maxGuesses={maxGuesses}
+            remaining={remaining}
+            recordedGuesses={recordedGuesses}
+          />
+          <div className="play-board">
+            <div className="round-side">
+              <RoundChat
+                key={roundId}
+                exchanges={exchanges}
+                lang={lang}
+                status={chatStatus}
               />
-            )}
-          </section>
-
-          <section className="panel">
-            <div className="host" aria-live="polite">
-              <Chonk thinking={thinking} />
-              <p className={`bubble ${thinking ? "is-thinking" : ""}`}>{thinking ? t.thinking : line}</p>
+              <div className="round-actions">
+                {phase === "over" && reveal ? (
+                  <Button key="replay" className={roundChatStyles.terminal} variant="primary" onClick={start} loading={starting} loadingLabel={t.starting}>
+                    {t.playAgain}
+                  </Button>
+                ) : ending !== null ? (
+                  <Button key="reveal" className={roundChatStyles.terminal} variant="primary" onClick={() => void finish(ending)} disabled={busy}>
+                    {t.revealPhoto}
+                  </Button>
+                ) : (
+                  <form
+                    className={roundChatStyles.form}
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void submitGuess(text);
+                    }}
+                  >
+                    <label htmlFor="guess" className="sr-only">{t.placeholder}</label>
+                    <SpeechBubble className={roundChatStyles.composer}>
+                      <input
+                        id="guess"
+                        className={roundChatStyles.composerInput}
+                        value={text}
+                        onChange={(event) => setText(event.target.value)}
+                        placeholder={t.placeholder}
+                        enterKeyHint="send"
+                        maxLength={200}
+                        autoComplete="off"
+                        readOnly={busy}
+                      />
+                    </SpeechBubble>
+                    <div className={roundChatStyles.actions}>
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        disabled={busy || thinking || !text.trim()}
+                      >
+                        {t.guess}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="large"
+                        onClick={askHint}
+                        aria-controls="round-conversation"
+                        aria-label={t.hint(hintsLeft)}
+                        disabled={hintsLeft <= 0 || thinking || busy}
+                      >
+                        {t.hintButton(hintsLeft)}
+                      </Button>
+                      <Button
+                        variant="danger"
+                        onClick={giveUp}
+                        disabled={busy || thinking || guesses.length === 0}
+                      >
+                        {t.giveUp}
+                      </Button>
+                    </div>
+                  </form>
+                )}
+              </div>
             </div>
 
-            {phase === "over" && reveal ? (
-              <div className="result">
-                <h1 className="verdict">
-                  {reveal.won ? t.revealWon(reveal.guesses.length) : gaveUp ? t.revealGaveUp : t.revealLost}
-                </h1>
-                {reveal.answer && <p className="answer">{t.answerWas(reveal.answer)}</p>}
-                <p className="squares" aria-hidden="true">{reveal.guesses.map((g) => SQUARE[g.label]).join("")}</p>
-                <div className="actions">
-                  <button className="primary" onClick={start}>{t.playAgain}</button>
-                </div>
-              </div>
-            ) : (
-              <>
-                <div className="status" aria-live="polite">
-                  {last && (
-                    <>
-                      <p className="label">{t.labels[last.label]}</p>
-                      <p className="sentence">
-                        {t.rankSentence(formatNumber(last.rank, lang), totalText)} {trend}{" "}
-                        {bestRank < last.rank ? t.best(formatNumber(bestRank, lang)) : ""}
-                      </p>
-                    </>
-                  )}
-                </div>
-
-                <Thermometer
-                  heat={last?.heat ?? null}
-                  best={bestRank ? heatFromRank(bestRank, total) : null}
-                  labels={t.labels}
-                  title={t.thermo}
-                />
-
-                <form
-                  className="ask"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void submitGuess(text);
-                  }}
-                >
-                  <label htmlFor="guess" className="sr-only">{t.placeholder}</label>
-                  <input
-                    id="guess"
-                    ref={inputRef}
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    placeholder={t.placeholder}
-                    maxLength={200}
-                    autoComplete="off"
-                    disabled={busy}
-                  />
-                  <button type="submit" className="primary" disabled={busy || !text.trim()}>
-                    {busy ? t.guessing : t.guess}
-                  </button>
-                </form>
-
-                <div className="under-ask">
-                  <span>{t.guessesLeft(last ? last.guesses_left : maxGuesses)}</span>
-                  <span className="links">
-                    {hintsLeft > 0 && (
-                      <button className="link" onClick={askHint} disabled={thinking}>{t.hint(hintsLeft)}</button>
-                    )}
-                    {guesses.length >= 1 && (
-                      <button className="link" onClick={giveUp} disabled={busy}>{t.giveUp}</button>
-                    )}
-                  </span>
-                </div>
-                {error && <p className="error" role="alert">{error}</p>}
-
-                {hints.length > 0 && (
-                  <section className="clues">
-                    <h2>{t.hintsTitle}</h2>
-                    <ol>
-                      {hints.map((h, i) => (
-                        <li key={i}>{h}</li>
-                      ))}
-                    </ol>
-                  </section>
-                )}
-
-                {last && last.hints.length > 0 && (
-                  <section className="hints">
-                    <h2>{t.yourPhraseFound}</h2>
-                    <p className="hints-note">{t.hintsNote} {t.pickPhoto}</p>
-                    <ul>
-                      {last.hints.map((photo) => (
-                        <li key={photo.id}>
-                          <button
-                            className="pick"
-                            onClick={() => submitGuess("", photo)}
-                            disabled={busy || guesses.some((g) => g.thumb === photo.thumb)}
-                            title={t.photoGuess}
-                          >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={img(photo.thumb)} alt={t.photoGuess} width={photo.width} height={photo.height} loading="lazy" />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-              </>
-            )}
-
-            {(reveal?.guesses ?? guesses).length > 0 && (
-              <GuessList
-                title={t.yourGuesses}
-                guesses={reveal?.guesses ?? guesses}
-                lang={lang}
-                labels={t.labels}
-                photoLabel={t.photoGuess}
+            <section className="picture" data-won={won || undefined}>
+              <MosaicView
+                key={roundId}
+                mosaic={mosaic}
+                photo={phase === "over" && reveal ? img(reveal.target.url) : undefined}
+                label={reveal?.answer ? t.answerWas(reveal.answer) : t.mosaicLabel}
               />
-            )}
-          </section>
+              {won && <WinConfetti key={`confetti-${roundId}`} />}
+            </section>
+
+            <Thermometer
+              key={`meter-${roundId}`}
+              step={step}
+              best={best}
+              title={t.thermo}
+              bandText={current ? t.labels[current.label] : undefined}
+              valueText={current ? t.temperatureReading(current.label, step) : undefined}
+              bestText={t.bestTemperature(best)}
+              celebrating={won}
+            />
+          </div>
         </main>
       )}
 
-      <HowItWorks
-        open={drawer}
-        onClose={() => setDrawer(false)}
-        groups={log}
-        title={t.howItWorks}
-        closeLabel={t.close}
-        intro={t.howIntro}
-        empty={t.noEvents}
-        mockNote={api.mock ? t.mockNote : ""}
-        you={t.you}
-        gameName={t.gameName}
-        noModel={t.noModel}
-        thoughtFor={t.thoughtFor}
-        closest={t.closest}
-      />
-    </div>
-  );
-}
 
-function Thermometer({
-  heat,
-  best,
-  labels,
-  title,
-}: {
-  heat: number | null;
-  best: number | null;
-  labels: Record<Label, string>;
-  title: string;
-}) {
-  const order: Label[] = ["freezing", "cold", "warm", "hot", "burning"];
-  return (
-    <div className="thermo" role="meter" aria-label={title} aria-valuemin={0} aria-valuemax={1} aria-valuenow={heat ?? 0}>
-      <div className="thermo-bar">
-        {best !== null && <span className="thermo-best" style={{ left: `${best * 100}%` }} />}
-        {heat !== null && <span className="thermo-now" style={{ left: `${heat * 100}%` }} />}
-      </div>
-      <div className="thermo-labels" aria-hidden="true">
-        {order.map((l) => (
-          <span key={l}>{labels[l]}</span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function GuessList({
-  title,
-  guesses,
-  lang,
-  labels,
-  photoLabel,
-}: {
-  photoLabel: string;
-  title: string;
-  guesses: Guess[];
-  lang: Lang;
-  labels: Record<Label, string>;
-}) {
-  return (
-    <section className="guesses">
-      <h2>{title}</h2>
-      <ol>
-        {guesses.map((g, i) => (
-          <li key={i}>
-            <span className={`dot dot-${g.label}`} aria-hidden="true" />
-            <span className="g-text">
-              {g.thumb && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img className="g-thumb" src={img(g.thumb)} alt="" />
-              )}
-              {g.kind === "photo" ? photoLabel : g.text}
-            </span>
-            <span className="g-rank">#{formatNumber(g.rank, lang)}</span>
-            <span className="g-label">{labels[g.label]}</span>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
-// Le Chonk's portrait. Drop the official asset at web/public/lechonk.png;
-// until then a plain orange block stands in.
-function Chonk({ thinking = false }: { thinking?: boolean }) {
-  const [hasArt, setHasArt] = useState(false);
-  useEffect(() => {
-    const probe = new window.Image();
-    probe.onload = () => setHasArt(true);
-    probe.src = "/lechonk.png";
-  }, []);
-  return (
-    <div className={`chonk ${thinking ? "thinking" : ""}`} aria-hidden="true">
-      {hasArt ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src="/lechonk.png" alt="" />
-      ) : (
-        <span className="chonk-block">
-          <i />
-          <i />
-        </span>
-      )}
     </div>
   );
 }

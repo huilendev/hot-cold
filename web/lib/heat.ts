@@ -1,53 +1,34 @@
 import type { Label } from "./types";
 
-// The page's background is the thermometer. Stops follow docs/API.md:
-// heat = 1 - ln(rank) / ln(total). Colors are from the Mistral palette.
-// Labels change at heat 0.1 / 0.25 / 0.5 / 0.75 (docs/API.md); the stops follow them
-// and pass through light tones between blue and yellow so the mix never turns grey.
-const STOPS: [number, string][] = [
-  [0, "#044298"], // freezing: blue contrast
-  [0.15, "#0082E6"], // cold: blue strong
-  [0.21, "#B9DAFF"], // blue subtle
-  [0.27, "#FDDD73"], // warm: yellow subtle
-  [0.5, "#FF8204"], // hot: orange medium
-  [0.75, "#FA500F"], // burning: orange strong
-  [1, "#E51300"], // found: red strong
-];
+export const TEMPERATURE_STEPS = 15;
 
-export const IDLE_BG = "#171722";
+// The backend reports heat to three decimal places and is authoritative about the band.
+const TEMPERATURE_RANGES = {
+  cold: { firstStep: 2, steps: 3, lower: 100, upper: 250 },
+  warm: { firstStep: 5, steps: 4, lower: 250, upper: 500 },
+  hot: { firstStep: 9, steps: 4, lower: 500, upper: 750 },
+  burning: { firstStep: 13, steps: 2, lower: 750, upper: 1000 },
+};
 
-function hexToRgb(hex: string): [number, number, number] {
-  const n = parseInt(hex.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+export function temperatureStep(heat: number, label: Label): number {
+  if (label === "found") return TEMPERATURE_STEPS;
+  if (label === "freezing") return 1;
+
+  const { firstStep, steps, lower, upper } = TEMPERATURE_RANGES[label];
+  const progress = Number.isNaN(heat) ? 0 : (heat * 1000 - lower) / (upper - lower);
+  const offset = Math.floor(progress * steps);
+  return firstStep + Math.max(0, Math.min(steps - 1, offset));
 }
 
-function rgbToHex([r, g, b]: number[]) {
-  return "#" + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
-}
+export function temperatureBand(step: number): Label | undefined {
+  if (step === 1) return "freezing";
+  if (step === TEMPERATURE_STEPS) return "found";
 
-export function heatColor(heat: number): string {
-  const h = Math.min(1, Math.max(0, heat));
-  for (let i = 1; i < STOPS.length; i++) {
-    const [t1, c1] = STOPS[i];
-    const [t0, c0] = STOPS[i - 1];
-    if (h <= t1) {
-      const k = (h - t0) / (t1 - t0);
-      const a = hexToRgb(c0);
-      const b = hexToRgb(c1);
-      return rgbToHex(a.map((v, j) => v + (b[j] - v) * k));
-    }
-  }
-  return STOPS[STOPS.length - 1][1];
-}
-
-// Dark ink on light backgrounds (yellows), white everywhere else.
-export function inkFor(bg: string): string {
-  const [r, g, b] = hexToRgb(bg).map((v) => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  const bands = ["cold", "warm", "hot", "burning"] as const;
+  return bands.find((band) => {
+    const { firstStep, steps } = TEMPERATURE_RANGES[band];
+    return step >= firstStep && step < firstStep + steps;
   });
-  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return lum > 0.4 ? "#171722" : "#FFFFFF";
 }
 
 export function heatFromRank(rank: number, total: number): number {

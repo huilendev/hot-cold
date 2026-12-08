@@ -1,0 +1,325 @@
+.chat,
+.form {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-3);
+}
+
+.chat {
+  --message-tail: clamp(0.375rem, 1.25cqi, 0.5rem);
+  --sender-gap: var(--space-1);
+  position: relative;
+  min-block-size: 14rem;
+  align-self: stretch;
+  container: round-conversation / inline-size;
+}
+
+.viewport {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overflow-anchor: none;
+  scrollbar-width: none;
+}
+
+.viewport:is([data-scroll-above], [data-scroll-below]) {
+  --fade-depth: 1.25rem;
+  mask-image: linear-gradient(
+    to bottom,
+    var(--fade-top, black),
+    black var(--fade-depth),
+    black calc(100% - var(--fade-depth)),
+    var(--fade-bottom, black)
+  );
+}
+
+.viewport[data-scroll-above] { --fade-top: transparent; }
+.viewport[data-scroll-below] { --fade-bottom: transparent; }
+
+.viewport::-webkit-scrollbar { display: none; }
+
+.transcript {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(var(--space-4), 4cqi, var(--space-6));
+  padding-block: clamp(var(--space-2), 2cqi, var(--space-3));
+  padding-inline: max(var(--conversation-inset), calc(var(--message-tail) + 1px));
+}
+
+.transcript > * { flex: none; }
+.transcript > [data-earlier] { opacity: .60; }
+
+@media (hover: hover) {
+  .transcript > [data-earlier]:hover { opacity: .9; }
+}
+
+@media (width < 48rem) {
+  .chat { block-size: clamp(16.5rem, 43svh, 23.5rem); }
+}
+
+.player {
+  display: grid;
+  grid-template-areas: "sender" "message";
+  align-self: end;
+  row-gap: var(--sender-gap);
+  min-inline-size: min(94%, clamp(var(--space-32), 34cqi, 12rem));
+  max-inline-size: min(94%, 40rem);
+}
+
+.reply {
+  --avatar-size: clamp(3rem, 20cqi, 7.75rem);
+  display: grid;
+  grid-template-columns: var(--avatar-size) minmax(0, 1fr);
+  grid-template-rows: max-content auto;
+  grid-template-areas: "mascot sender" "mascot message";
+  align-items: start;
+  /* Allow the full sprite and its speaking gesture to clear the tip. */
+  gap: var(--sender-gap) var(--space-4);
+  min-inline-size: 0;
+}
+
+.mascot {
+  grid-area: mascot;
+  inline-size: var(--avatar-size);
+  margin-block: calc(-1 * var(--space-2));
+  pointer-events: none;
+}
+
+.mascot > span {
+  inline-size: 100%;
+}
+
+@supports (margin: round(nearest, -1rem, 0.25rem)) {
+  .mascot {
+    margin-block: round(nearest, calc(-0.1 * var(--avatar-size)), var(--space-1))
+      round(nearest, calc(-0.08 * var(--avatar-size)), var(--space-1));
+  }
+}
+
+.message {
+  --speech-tail-depth: var(--message-tail);
+  --speech-tail-height: calc(1.5 * var(--message-tail));
+  grid-area: message;
+  overflow-wrap: anywhere;
+}
+
+.message[data-tail="end"] {
+  --speech-fill: var(--surface-inset);
+}
+
+.reply .message {
+  justify-self: start;
+  max-inline-size: min(100%, 36rem);
+}
+
+.words {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.error {
+  --speech-edge: color-mix(in srgb, var(--danger) 42%, var(--speech-line));
+}
+
+.speaker {
+  grid-area: sender;
+  padding-inline: var(--space-1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  color: var(--speech-forced-ink, var(--temperature-ink, var(--muted)));
+  font: 400 var(--text-body)/var(--leading-compact) var(--font-heading, var(--font-text)), system-ui, sans-serif;
+}
+
+.player .speaker {
+  justify-content: flex-end;
+}
+
+.thinking {
+  display: inline-flex;
+  align-self: center;
+  gap: var(--space-1);
+  color: var(--speech-forced-ink, var(--muted));
+  opacity: 0;
+}
+
+.thinking[data-active] { opacity: 1; }
+
+.thinking > span {
+  inline-size: 0.25rem;
+  block-size: 0.25rem;
+  background: currentColor;
+  opacity: 0.65;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .player, .reply {
+    animation: receive-turn 190ms var(--ease-out);
+    transition: opacity 200ms var(--ease-out);
+  }
+
+  .reply {
+    animation: receive-turn 240ms ease-out 80ms backwards;
+  }
+
+  .reply .message {
+    animation: reveal-answer 280ms ease-out both;
+  }
+
+  .thinking {
+    transition: opacity 160ms ease-in-out;
+  }
+
+  .thinking > span {
+    animation: thinking-dot 720ms var(--ease-out) infinite;
+  }
+
+  .thinking:not([data-active]) > span { animation-play-state: paused; }
+  .thinking > span:nth-child(2) { animation-delay: 110ms; }
+  .thinking > span:nth-child(3) { animation-delay: 220ms; }
+}
+
+@keyframes receive-turn {
+  from { opacity: 0; }
+}
+
+@keyframes reveal-answer {
+  from { opacity: 0; translate: 0 3px; }
+}
+
+@keyframes thinking-dot {
+  0%, 65%, 100% { opacity: 0.35; }
+  24% { opacity: 1; }
+}
+
+.hintLabel {
+  padding-inline-start: var(--space-2);
+  border-inline-start: 1px solid var(--line);
+  font-family: var(--font-text), system-ui, sans-serif;
+  font-size: var(--text-xs);
+  font-weight: 650;
+}
+
+.line {
+  margin: 0;
+}
+
+.thumb {
+  inline-size: var(--space-10);
+  aspect-ratio: var(--photo-ratio);
+  margin-inline-end: var(--space-2);
+  border-radius: 0.25rem;
+  object-fit: cover;
+  vertical-align: middle;
+}
+
+.form {
+  align-self: end;
+  container: round-composer / inline-size;
+}
+
+.composer {
+  --speech-height: 3.75rem;
+  --speech-padding-block: 0px;
+  align-items: center;
+}
+
+.composerInput {
+  min-inline-size: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.composerInput::placeholder {
+  color: var(--speech-placeholder-ink, var(--muted));
+  opacity: 1;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.actions > button {
+  --button-padding-inline: var(--space-1);
+  --button-text-size: var(--text-xs);
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+}
+
+.actions > button > :first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@container round-composer (width < 15rem) {
+  .actions {
+    gap: var(--space-1);
+  }
+
+  .actions > button {
+    --button-padding-inline: 0;
+  }
+}
+
+@container round-composer (width >= 22rem) {
+  .actions > button {
+    --button-text-size: var(--text-body);
+  }
+}
+
+@container round-composer (width >= 28rem) {
+  .actions > button {
+    --button-text-size: var(--text-heading);
+  }
+}
+
+.terminal {
+  --button-text-size: var(--text-body);
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+}
+
+@supports (width: round(nearest, 10cqi, 0.25rem)) {
+  .composer {
+    --speech-height: round(nearest, clamp(3.75rem, 12cqi, 4.5rem), var(--space-1));
+  }
+
+  .actions > button {
+    min-block-size: round(nearest, clamp(2.75rem, 10cqi, var(--space-14)), var(--space-1));
+  }
+
+  .terminal {
+    min-block-size: round(nearest, clamp(2.75rem, 5vw, var(--space-14)), var(--space-1));
+  }
+}
+
+@container round-conversation (width >= 31.25rem) {
+  .hintLabel {
+    font-size: var(--text-body);
+  }
+}
+
+@container round-conversation (width >= 34.5rem) {
+  .speaker {
+    font-size: var(--text-heading);
+  }
+}
+
+@media (width >= 62.5rem) {
+  .chat,
+  .form {
+    gap: var(--space-4);
+  }
+
+  .terminal {
+    --button-text-size: var(--text-heading);
+  }
+}

@@ -1,0 +1,419 @@
+.stage:has(.play) {
+  position: relative;
+  --board-width: 102rem;
+  --play-gutters: var(--space-16);
+}
+
+.round-background {
+  --pattern-contrast: 9%;
+  background-color: var(--paper);
+  /* Let the paper show through behind the conversation and the gauge. */
+  mask-image: radial-gradient(ellipse 64% 62% at center, rgb(0 0 0 / 12%) 12%, rgb(0 0 0 / 60%) 54%, var(--mask-ink) 90%);
+}
+
+.round-background[data-temperature] {
+  background-color: color-mix(in srgb, var(--temperature) 1%, var(--paper));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .round-background {
+    transition: background-color 1s ease;
+  }
+}
+
+.round-background:is([data-temperature="cold"], [data-temperature="freezing"]) {
+  --pattern-cold-color: color-mix(in srgb, var(--temperature) 16%, var(--paper));
+}
+
+.round-background:is([data-temperature="warm"], [data-temperature="hot"], [data-temperature="burning"]) {
+  --pattern-warm-color: color-mix(in srgb, var(--temperature) 16%, var(--paper));
+}
+
+.stage:has(.play) {
+  display: grid;
+  height: 100dvh;
+  grid-template-columns: minmax(0, 1fr);
+  /* Equal space above and below the board; a wrapped navbar always gets its room. */
+  grid-template-rows: minmax(max-content, 1fr) max-content minmax(0, 1fr);
+}
+
+.stage:has(.play) > .bar {
+  align-self: start;
+}
+
+.play {
+  --meter-extension: var(--space-6);
+  --meter-width: 4.25rem;
+  --turn-gap: var(--space-5);
+  --inset-radius: calc(var(--radius) - 5px);
+  grid-row: 2;
+  width: min(var(--board-width), 100% - var(--play-gutters));
+  margin-inline: auto;
+  padding-block: var(--space-4) calc(var(--meter-extension) + var(--space-4));
+}
+
+.play-board {
+  --win-fill-duration: 680ms;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--meter-width) minmax(0, 1fr);
+  grid-template-areas: "photo meter chat";
+  column-gap: var(--space-8);
+  min-block-size: clamp(31rem, 63svh, 43rem);
+  min-width: 0;
+}
+
+.play .round-side {
+  --conversation-inset: clamp(var(--space-2), 1.2vw, var(--space-4));
+  grid-area: chat;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: var(--turn-gap);
+  min-width: 0;
+}
+
+.play .picture {
+  grid-area: photo;
+  align-self: stretch;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  position: relative;
+  display: grid;
+  min-width: 0;
+  border-radius: var(--radius);
+}
+
+.play .picture::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--surface-inset);
+  box-shadow: 0 0 0 1px var(--line);
+  filter: var(--relief-filter);
+  pointer-events: none;
+}
+
+.play-board > .thermo {
+  grid-area: meter;
+  position: absolute;
+  z-index: 3;
+  inset-inline-start: 50%;
+  inset-block-start: 50%;
+  transform: translate(-50%, -50%);
+  width: var(--meter-width);
+  height: calc(100% + 2 * var(--meter-extension));
+}
+
+@supports (width: round(nearest, 5vw, 0.25rem)) {
+  .stage:has(.play) {
+    --play-gutters: round(nearest, clamp(var(--space-8), 4.5vw, var(--space-24)), var(--space-1));
+  }
+
+  .play {
+    --meter-extension: round(nearest, clamp(var(--space-5), 3vh, var(--space-8)), var(--space-1));
+    --meter-width: round(nearest, clamp(4.25rem, 5vw, var(--space-20)), var(--space-1));
+    --turn-gap: round(nearest, clamp(var(--space-4), 1.75vw, var(--space-8)), var(--space-1));
+  }
+
+  .play-board {
+    column-gap: round(nearest, clamp(var(--space-8), 2.375vw, var(--space-10)), var(--space-1));
+  }
+}
+
+@media (width < 48rem) {
+  .play {
+    --meter-width: 2.75rem;
+    width: min(43rem, 100% - var(--space-12));
+  }
+
+  .play-board {
+    grid-template-columns: var(--space-12) minmax(0, 1fr);
+    grid-template-areas: "meter photo" "meter chat";
+    min-block-size: 0;
+    gap: 0;
+  }
+
+  .play .round-side {
+    padding-block-start: var(--space-5);
+  }
+
+  .play .picture {
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+
+  .play-board > .thermo {
+    grid-area: meter;
+    inset-inline-start: 0;
+  }
+}
+
+.play .picture[data-won]::before {
+  box-shadow: 0 0 0 2px var(--success);
+  transition: box-shadow 220ms ease var(--win-fill-duration);
+}
+
+.play .round-actions {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  padding-inline: var(--conversation-inset);
+}
+
+.round-header {
+  --text-display: 3rem;
+  --heart-width: var(--space-6);
+  --heart-slot: var(--space-7);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block-end: calc(var(--meter-extension) + var(--space-10));
+  min-inline-size: 0;
+}
+
+@media (min-width: 48rem) {
+  .round-header {
+    --text-display: 4rem;
+    --heart-width: var(--space-8);
+    --heart-slot: var(--space-10);
+    margin-block-end: calc(var(--meter-extension) + var(--space-12));
+  }
+}
+
+@media (min-width: 80rem) {
+  .round-header {
+    --text-display: 5rem;
+  }
+}
+
+.round-header .lives-readout {
+  max-inline-size: 100%;
+}
+
+.mosaic {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  container-type: size;
+  margin: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  background: var(--surface-inset);
+}
+
+.mosaic .layer {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  width: max(100cqw, 133.333333cqh);
+  height: max(75cqw, 100cqh);
+}
+
+.mosaic canvas {
+  image-rendering: pixelated;
+}
+
+.mosaic .photo {
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 240ms var(--ease);
+}
+
+.mosaic .photo.loaded {
+  opacity: 1;
+}
+
+.play .hearts {
+  anchor-name: --lives-row;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  min-inline-size: 0;
+}
+
+.play .life-slot {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--heart-slot);
+  block-size: var(--heart-slot);
+}
+
+.play .heart-trigger {
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0.3125rem;
+  background: transparent;
+  cursor: pointer;
+}
+
+.play .life-slot:has(.life-popover:popover-open) .heart-trigger {
+  background: var(--surface-inset);
+}
+
+@media (hover: hover) {
+  .play .heart-trigger:hover {
+    background: var(--surface-inset);
+  }
+}
+
+.play .life-popover {
+  --life-popover-width: min(17rem, calc(100% - var(--space-6)));
+  position: fixed;
+  inline-size: var(--life-popover-width);
+  max-block-size: min(12rem, calc(100dvh - var(--space-6)));
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--inset-radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 2px 0 var(--shadow-edge), 0 8px 24px var(--shadow-edge);
+  overflow: auto;
+}
+
+.play .life-popover:popover-open {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+@supports (inset-block-end: anchor(top)) {
+  .play .life-popover {
+    position-anchor: --lives-row;
+    inset: auto;
+    inset-block-start: calc(anchor(bottom) + var(--space-2));
+    inset-inline-start: clamp(var(--space-3), calc(anchor(center) - var(--life-popover-width) / 2), calc(100% - var(--life-popover-width) - var(--space-3)));
+    margin: 0;
+    position-try-fallbacks: flip-block, --center-life-popover;
+  }
+
+  @position-try --center-life-popover {
+    inset: 0;
+    margin: auto;
+  }
+}
+
+@supports not selector(:popover-open) {
+  .play .life-popover {
+    display: none;
+  }
+}
+
+.play .life-thumb {
+  display: block;
+  flex: none;
+  inline-size: var(--space-14);
+  aspect-ratio: var(--photo-ratio);
+  border-radius: 0.3125rem;
+  object-fit: cover;
+}
+
+.play .life-guess {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-1);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+
+.play .life-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  color: var(--temperature-ink, var(--ink));
+  font-size: var(--text-xs);
+  font-weight: 650;
+}
+
+.play .life-score {
+  color: var(--muted);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.play .heart {
+  filter: drop-shadow(0 1px 0 var(--shadow-edge));
+  --heart-shape: polygon(
+    20% 0, 40% 0, 40% 12.5%, 60% 12.5%, 60% 0, 80% 0, 80% 12.5%,
+    90% 12.5%, 90% 25%, 100% 25%, 100% 50%, 90% 50%, 90% 62.5%,
+    80% 62.5%, 80% 75%, 70% 75%, 70% 87.5%, 60% 87.5%, 60% 100%,
+    40% 100%, 40% 87.5%, 30% 87.5%, 30% 75%, 20% 75%, 20% 62.5%,
+    10% 62.5%, 10% 50%, 0 50%, 0 25%, 10% 25%, 10% 12.5%, 20% 12.5%
+  );
+  position: relative;
+  flex: none;
+  inline-size: var(--heart-width);
+  aspect-ratio: 5 / 4;
+  clip-path: var(--heart-shape);
+  background: var(--line-control);
+}
+
+.play .heart::before,
+.play .heart::after {
+  position: absolute;
+  content: "";
+  transition: opacity 150ms ease;
+}
+
+.play .heart::before {
+  inset: 0;
+  background:
+    linear-gradient(var(--surface), var(--surface)) 25% 29% / 20% 12.5% no-repeat,
+    linear-gradient(
+      color-mix(in srgb, var(--hot) 70%, var(--surface)) 0 24%,
+      var(--hot) 24% 75%,
+      color-mix(in srgb, var(--hot) 78%, var(--ink)) 75%
+    );
+}
+
+.play .heart::after {
+  inset: 15%;
+  clip-path: var(--heart-shape);
+  background: var(--paper);
+  opacity: 0;
+}
+
+.play .heart[data-spent]::before {
+  opacity: 0;
+}
+
+.play .heart[data-spent]::after {
+  opacity: 1;
+}
+
+@media (forced-colors: active) {
+  .play .heart {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .play .heart::before {
+    background: CanvasText;
+  }
+
+  .play .heart::after {
+    background: Canvas;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play .picture[data-won]::before,
+  .play .heart::before,
+  .play .heart::after {
+    transition: none;
+  }
+
+  .mosaic .photo {
+    transition-duration: 80ms;
+  }
+}
