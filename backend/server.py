@@ -242,8 +242,20 @@ def L(lang: str, en: str, fr: str) -> str:
 def n(x: int, lang: str) -> str:
     return f"{x:,}".replace(",", "\u202f" if lang == "fr" else ",")
 
+# Raw closeness (log of the rank) → the heat the player sees. Stricter than linear on the low end, so a word that
+# only shares colors with the photo isn't "warm". With 2,400 photos: cold = top ~500, warm = top ~70,
+# hot = top ~20, burning = top ~7. The labels in config.LABELS sit at 0.1 / 0.25 / 0.5 / 0.75 of this scale.
+HEAT_CURVE = [(0.0, 0.0), (0.20, 0.10), (0.454, 0.25), (0.615, 0.50), (0.75, 0.75), (1.0, 1.0)]
+
+
 def heat_for(rank: int) -> float:
-    return 1.0 if rank <= WIN_RANK else round(float(1 - np.log(rank) / np.log(TOTAL)), 3)
+    if rank <= WIN_RANK:
+        return 1.0
+    raw = float(1 - np.log(rank) / np.log(TOTAL))
+    for (x0, y0), (x1, y1) in zip(HEAT_CURVE, HEAT_CURVE[1:]):
+        if raw <= x1:
+            return round(y0 + (max(raw, x0) - x0) * (y1 - y0) / (x1 - x0), 3)
+    return 1.0
 
 
 def label_for(rank: int) -> str:
@@ -290,11 +302,16 @@ def core_of(m: dict, lang: str) -> str:
     return (m.get("core") or {}).get(lang) or answer_of(m, lang)
 
 
+GROUP_CATEGORY = {"animals": "an animal", "food": "food", "objects": "an object", "vehicles": "a vehicle",
+                  "plants": "a plant", "places": "a building"}  # Open Images groups, when Mistral gave no category
+
+
 def category_of(m: dict, lang: str) -> str:
     cats = m.get("category") or {}
     if cats.get(lang):
         return cats[lang]
-    return CATEGORY_FR.get(cats.get("en", ""), "") if lang == "fr" else ""
+    en = cats.get("en") or GROUP_CATEGORY.get(m.get("group", ""), "")
+    return CATEGORY_FR.get(en, "") if lang == "fr" else en
 
 
 STOPWORDS = {"the", "an", "of", "with", "and", "in", "on", "is", "it", "its", "some",
@@ -321,8 +338,9 @@ def words(text: str) -> set[str]:
 ACCEPT_SYSTEM = """A player must name what a hidden photo shows. You get the correct answer (in English).
 First, "core": the general name of the main thing, in {language}, without details of this particular photo ("laptop" for "stack of laptops", "dog" for "white dog").
 Then "accepted": in {language}, the names that should count as correct: the most common name first, then the core name, synonyms and regional variants.
-Only names of this same thing: no broader categories (not "object", "thing", "animal", "food"), no different things, no colors alone.
-Example in English for "ball of yarn": ["ball of yarn", "yarn", "wool", "ball of wool"].
+Include the everyday name one level more general that people would say ("pasta" and "noodles" for "baked ziti", "dog" for "golden retriever").
+Not the very broad words ("object", "thing", "animal", "food"), no different things, no colors alone.
+Examples in English: for "ball of yarn": ["ball of yarn", "yarn", "wool", "ball of wool"]; for "baked ziti": ["baked ziti", "ziti", "pasta", "pasta bake", "noodles"].
 3 to 10 items, lowercase, each 1 to 3 words. Return only JSON: {{"core": "...", "accepted": ["..."]}}"""
 _accept_jobs: dict[tuple[str, str], threading.Thread] = {}
 
@@ -373,8 +391,11 @@ def names_it(text: str, m: dict, lang: str) -> str | None:
 
 
 JUDGE_SYSTEM = """A player is guessing what a hidden photo shows. Decide if the guess names the same thing as the answer. The guess can be in English or French.
-Counts: synonyms, regional names, the main noun alone, a more specific name of the same thing ("dog", "puppy" or "samoyed" for "white dog"; "yarn" or "laine" for "ball of yarn").
-Doesn't count: a different thing, even if it looks alike ("polar bear" or "wolf" for "white dog"; "cat" for "dog"), and broad categories ("animal", "pet", "object").
+Be generous, it's a casual game. Counts: synonyms, regional names, the main noun alone, a more specific name of the same thing,
+and the everyday name one level more general ("dog", "puppy" or "samoyed" for "white dog"; "pasta" or "noodles" for "baked ziti";
+"car" for "sedan"; "yarn" or "laine" for "ball of yarn"). Ignore spelling mistakes ("fetuchini", "sandwhich").
+Doesn't count: a different thing, even if it looks alike ("polar bear" or "wolf" for "white dog"; "cat" for "dog"),
+and only the very broad words ("animal", "food", "thing", "object", "plant", "vehicle").
 Return only JSON: {"same": true} or {"same": false}"""
 
 
@@ -470,7 +491,7 @@ class Round:
 
 rounds: dict[str, Round] = {}
 LABEL_ORDER = ["freezing", "cold", "warm", "hot", "burning", "found"]
-JUDGE_RANK = 40  # guesses this close that the list didn't cover go to Mistral Large 4 to decide
+JUDGE_RANK = 150  # guesses this close that the list didn't cover go to Mistral Large 4 to decide
 
 
 def get_round(round_id: str) -> Round:
@@ -519,10 +540,6 @@ HINT_STEPS = [
     "Example for a crab: \"It walks sideways.\"",
     "Give hint 3 of 3, the strongest: say exactly this sentence and nothing else: \"{shape}\"",
 ]
-INTRO = {
-    "en": {"food": "something to eat"},
-    "fr": {"de la nourriture": "quelque chose qui se mange"},
-}
 FALLBACK_HINTS = {
     "en": ["Think about what it's used for.", "It's {category}. Say it the way you'd say it to a friend.", "{shape}"],
     "fr": ["Pense à quoi ça sert.", "C'est {category}. Dis-le comme tu le dirais à un ami.", "{shape}"],
@@ -547,13 +564,11 @@ def chonk_line(r: Round, moment: str) -> tuple[str, list[dict]]:
                else f"What the photo shows (never quote it): {about(meta)}\n")
     context += f"\nPlayer's guesses so far, oldest first:\n{history}\n\nClues you already gave:\n{given}\n\n"
     if moment == "intro":
-        # Fixed line, no model: the start only says the category, so it can never give the answer away.
-        thing = INTRO[r.lang].get(category, category)
-        line = (L(r.lang, f"I hid {thing}. What is it?", f"J'ai caché {thing}. C'est quoi ?") if category
-                else L(r.lang, "I hid a photo. What is it?", "J'ai caché une photo. C'est quoi ?"))
-        return line, [ev("system", "category",
-                         L(r.lang, "Le Chonk's first line only says the category. Hints come from Mistral Large 4 when you ask",
-                           "La première phrase de Le Chonk dit seulement la catégorie. Les indices viennent de Mistral Large 4 quand tu les demandes"),
+        # Fixed line, no model and no category: the player starts from nothing and asks for hints.
+        line = L(r.lang, "I hid a photo. What is it?", "J'ai caché une photo. C'est quoi ?")
+        return line, [ev("system", "intro",
+                         L(r.lang, "Le Chonk's first line is always the same. Hints come from Mistral Large 4 when you ask",
+                           "La première phrase de Le Chonk est toujours la même. Les indices viennent de Mistral Large 4 quand tu les demandes"),
                          0, output=line)]
     if moment == "guess":
         last = r.guesses[-1]
