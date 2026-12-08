@@ -1,0 +1,155 @@
+.speech {
+  --bubble-color: color-mix(in srgb, var(--temperature, var(--surface)) 14%, var(--surface));
+  --bubble-edge: color-mix(in srgb, var(--temperature, var(--line)) 42%, var(--line));
+  position: relative;
+  display: grid;
+  align-self: stretch;
+  filter: var(--relief-filter);
+}
+
+.speech::before,
+.speech::after {
+  position: absolute;
+  inset: 38% auto auto -0.55rem;
+  width: 0.625rem;
+  height: 0.875rem;
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+  pointer-events: none;
+  content: "";
+}
+
+.speech::before {
+  background: var(--bubble-edge);
+}
+
+.speech::after {
+  z-index: 1;
+  inset: calc(38% + 1px) auto auto calc(-0.55rem + 2px);
+  width: calc(0.625rem - 1px);
+  height: calc(0.875rem - 2px);
+  background: var(--bubble-color);
+}
+
+.bubble {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  position: relative;
+  padding: var(--space-3);
+  border: 1px solid var(--bubble-edge);
+  border-radius: var(--radius);
+  background: var(--bubble-color);
+  text-align: start;
+}
+
+.heading {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  margin-block-end: var(--space-1);
+}
+
+.speaker {
+  flex: none;
+  color: var(--temperature-ink, var(--muted));
+  font-family: var(--font-heading, var(--font-text)), system-ui, sans-serif;
+  font-size: var(--text-body);
+  line-height: var(--space-5);
+}
+
+.hintLabel {
+  padding-inline-start: var(--space-2);
+  border-inline-start: 1px solid var(--bubble-edge);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  line-height: var(--space-4);
+}
+
+.body {
+  overflow-wrap: anywhere;
+  font-size: var(--text-body);
+  font-weight: 550;
+  line-height: var(--space-6);
+}
+
+.message {
+  margin: 0;
+}
+
+.message ~ .message {
+  margin-block-start: var(--space-2);
+}
+
+.speech[data-muted] .message {
+  color: var(--muted);
+}
+
+.balloon {
+  --bubble-color: color-mix(in srgb, var(--dialogue-accent, var(--surface)) 11%, var(--surface));
+  --bubble-edge: color-mix(in srgb, var(--dialogue-accent, var(--line)) 32%, var(--line));
+  block-size: auto;
+}
+
+.balloon::before,
+.balloon::after {
+  inset: auto auto -0.5rem var(--dialogue-tail-position, 50%);
+  width: 0.875rem;
+  height: 0.55rem;
+  margin: 0;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  transform: translateX(-50%) skewX(var(--dialogue-tail-skew, 0deg));
+  transform-origin: top;
+}
+
+.balloon::after {
+  bottom: -0.375rem;
+  width: 0.625rem;
+  height: 0.45rem;
+}
+
+.balloon .bubble {
+  display: block;
+  padding: var(--space-2);
+  block-size: auto;
+  border-radius: var(--space-3);
+  text-align: center;
+}
+
+.balloon .body {
+  font-size: var(--text-xs);
+  line-height: var(--space-4);
+  text-wrap: pretty;
+}
+
+@media (min-width: 46rem) {
+  .bubble {
+    padding-inline: var(--space-4);
+  }
+
+  .balloon .bubble {
+    padding: var(--space-3);
+  }
+}
+
+@media (min-width: 64rem) {
+  .bubble {
+    padding-block: var(--space-4);
+  }
+
+  .body {
+    font-size: var(--text-heading);
+    line-height: var(--space-7);
+  }
+
+  .balloon .bubble {
+    border-radius: var(--radius);
+  }
+
+  .balloon .body {
+    font-size: var(--text-body);
+    line-height: var(--space-5);
+  }
+}

@@ -1,0 +1,123 @@
+:where(.bubble) {
+  --speech-stroke: 1px;
+  --speech-radius: var(--radius);
+  --speech-padding-inline: var(--space-4);
+  --speech-padding-block: var(--space-3);
+  --speech-text-size: var(--text-body);
+  --speech-line-height: var(--leading-body);
+  --speech-line: var(--line-strong);
+  --speech-edge: var(--speech-line);
+  --speech-fill: var(--surface);
+  --speech-tail-depth: clamp(0.375rem, 1.6cqi, 0.625rem);
+  --speech-tail-height: calc(2 * var(--speech-tail-depth));
+  --speech-tail-position: 50%;
+}
+
+@supports (padding: round(nearest, 4cqi, 0.25rem)) {
+  :where(.bubble) {
+    --speech-padding-inline: round(nearest, clamp(var(--space-4), 4.2cqi, var(--space-6)), var(--space-1));
+    --speech-padding-block: round(nearest, clamp(var(--space-3), 2.75cqi, var(--space-4)), var(--space-1));
+  }
+}
+
+:where(.bubble[data-temperature]) {
+  --speech-edge: color-mix(in srgb, var(--temperature) 32%, var(--speech-line));
+  --speech-fill: color-mix(in srgb, var(--temperature) 11%, var(--surface));
+}
+
+@container (width >= 28rem) {
+  :where(.bubble) {
+    --speech-text-size: var(--text-heading);
+  }
+}
+
+@container (width >= 33.25rem) {
+  :where(.bubble) {
+    --speech-text-size: var(--text-title);
+  }
+}
+
+.bubble {
+  --speech-current-edge: var(--speech-edge);
+  --speech-current-fill: var(--speech-fill);
+  --tail-direction: 1;
+  --tail-offset: calc(-1 * (var(--speech-tail-depth) + var(--speech-stroke)));
+  /* Keep the stroke the same width on the diagonal and the frame. */
+  --tail-inset: calc(var(--speech-stroke) * 1.414);
+  position: relative;
+  display: grid;
+  min-inline-size: 0;
+  block-size: var(--speech-height, auto);
+  padding-block: var(--speech-padding-block);
+  padding-inline: var(--speech-padding-inline);
+  border: var(--speech-stroke) solid var(--speech-current-edge);
+  border-radius: var(--speech-radius);
+  background: var(--speech-current-fill);
+  filter: var(--relief-filter);
+  color: var(--speech-forced-ink, var(--ink-deep));
+  font-size: var(--speech-text-size);
+  font-weight: 550;
+  line-height: var(--speech-line-height);
+}
+
+.bubble::before,
+.bubble::after {
+  position: absolute;
+  inset-block-start: var(--speech-tail-position);
+  inset-inline-start: var(--tail-offset);
+  block-size: var(--speech-tail-height);
+  transform: translateY(-50%) scaleX(var(--tail-direction));
+  content: "";
+  pointer-events: none;
+}
+
+.bubble::before {
+  inline-size: calc(var(--speech-tail-depth) + var(--speech-stroke));
+  background: var(--speech-current-edge);
+  clip-path: polygon(0 50%, var(--speech-tail-depth) 0, 100% 0, 100% 100%, var(--speech-tail-depth) 100%);
+}
+
+.bubble::after {
+  inline-size: calc(var(--speech-tail-depth) + var(--speech-stroke) + 1px);
+  background: var(--speech-current-fill);
+  clip-path: polygon(
+    var(--tail-inset) 50%,
+    var(--speech-tail-depth) var(--tail-inset),
+    100% var(--tail-inset),
+    100% calc(100% - var(--tail-inset)),
+    var(--speech-tail-depth) calc(100% - var(--tail-inset))
+  );
+}
+
+.bubble[data-tail="end"] {
+  --tail-direction: -1;
+}
+
+.bubble[data-tail="end"]::before,
+.bubble[data-tail="end"]::after {
+  inset-inline: auto var(--tail-offset);
+}
+
+.bubble:has(> input:disabled) {
+  --speech-current-fill: var(--surface-inset);
+}
+
+@media (forced-colors: active) {
+  .bubble {
+    --speech-current-fill: Canvas;
+    --speech-current-edge: CanvasText;
+    --speech-forced-ink: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .bubble:has(> input) {
+    --speech-current-fill: Field;
+    --speech-current-edge: FieldText;
+    --speech-forced-ink: FieldText;
+    --speech-placeholder-ink: GrayText;
+  }
+
+  .bubble:has(> input:disabled) {
+    --speech-current-fill: Canvas;
+  }
+}

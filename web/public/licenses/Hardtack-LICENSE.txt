@@ -1,0 +1,23 @@
+Hardtack Font License
+Copyright © 2026 Pixel Rascal
+https://pixelrascal.itch.io/
+https://pixelrascal.com/
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this font software, to use, study, modify, embed, and redistribute it — both in original and modified form — subject to the following conditions:
+
+Allowed...
+Use in any personal or commercial project, including games, applications, websites, videos, streams, print, merchandise, logos, and other works
+Embedding the font files inside compiled or packaged software
+Creating and distributing modified versions of the font
+Bundling or selling the font together with other software or content
+
+Not allowed...
+Selling the font files by themselves (original or modified) as a standalone product
+Redistributing the font without including this copyright notice and license text
+
+Attribution is not required, though credit is appreciated.
+
+THE FONT SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+
+https://pixelrascal.itch.io/
+https://pixelrascal.com/

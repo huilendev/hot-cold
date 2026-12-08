@@ -1,0 +1,4 @@
+.tiles {
+  display: block;
+  pointer-events: none;
+}

@@ -57,7 +57,13 @@ function mosaicFor(cols: number): Mosaic {
   return { cols, rows, colors };
 }
 
-type Round = { lang: Lang; guesses: { text: string; rank: number; label: Label }[]; over: boolean; won: boolean };
+type Round = {
+  lang: Lang;
+  guesses: { text: string; rank: number; label: Label }[];
+  hintsUsed: number;
+  over: boolean;
+  won: boolean;
+};
 const rounds = new Map<string, Round>();
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -99,7 +105,11 @@ const LINES: Record<Lang, Record<Label | "intro" | "hint" | "endWon" | "endLost"
     hot: ["Hot. Now be more specific.", "Getting warm. You're circling it."],
     burning: ["You're on fire. One more detail.", "So close I can smell it."],
     found: ["Found it. I'm almost impressed."],
-    hint: ["Think about the end of the day."],
+    hint: [
+      "Think about the end of the day.",
+      "The sky is glowing in shades of orange.",
+      "A bright disk dips to the horizon and glints on the water.",
+    ],
     endWon: ["The sun gave it away, didn't it? Well played."],
     endLost: ["It was a sunset over the sea. You'll get the next one."],
   },
@@ -111,7 +121,11 @@ const LINES: Record<Lang, Record<Label | "intro" | "hint" | "endWon" | "endLost"
     hot: ["Chaud. Dis-le plus simplement.", "Chaud. Tu tournes autour."],
     burning: ["Brûlant. Tu y es presque.", "Si proche que je le sens."],
     found: ["Trouvé. Je suis presque impressionné."],
-    hint: ["Pense à la fin de la journée."],
+    hint: [
+      "Pense à la fin de la journée.",
+      "Le ciel brille de plusieurs teintes orangées.",
+      "Un disque lumineux descend vers l’horizon et se reflète dans l’eau.",
+    ],
     endWon: ["Le soleil t'a aidé, non ? Bien joué."],
     endLost: ["C'était un coucher de soleil sur la mer. Tu auras la prochaine."],
   },
@@ -125,12 +139,13 @@ export const mockApi: Api = {
   },
   async round(lang) {
     await wait(500);
-    const id = `mock_${Date.now()}`;
-    rounds.set(id, { lang, guesses: [], over: false, won: false });
+    const id = `mock_${rounds.size + 1}`;
+    rounds.set(id, { lang, guesses: [], hintsUsed: 0, over: false, won: false });
     return {
       round_id: id,
       total: TOTAL,
       max_guesses: MAX,
+      max_hints: LINES[lang].hint.length,
       intro: LINES[lang].intro[0],
       mosaic: mosaicFor(MOSAIC_COLS.start),
       events: [
@@ -195,17 +210,26 @@ export const mockApi: Api = {
     };
   },
   async chonk(id, moment) {
-    const r = rounds.get(id)!;
+    const r = rounds.get(id);
+    if (!r) throw new Error("unknown round");
     await wait(700);
     const last = r.guesses[r.guesses.length - 1];
     const L = LINES[r.lang];
-    const line =
-      moment === "hint" ? pick(L.hint, 0)
-      : moment === "end" ? pick(r.won ? L.endWon : L.endLost, 0)
-      : pick(L[last?.label ?? "cold"], r.guesses.length);
+    let line: string;
+    if (moment === "hint") {
+      if (r.over) throw new Error("round over");
+      const hint = L.hint[r.hintsUsed];
+      if (hint === undefined) throw new Error("no hints left");
+      line = hint;
+      r.hintsUsed++;
+    } else {
+      line = moment === "end"
+        ? pick(r.won ? L.endWon : L.endLost, 0)
+        : pick(L[last?.label ?? "cold"], r.guesses.length);
+    }
     return {
       line,
-      hints_left: moment === "hint" ? 2 : undefined,
+      hints_left: L.hint.length - r.hintsUsed,
       events: [{
         model: "mistral-large-4",
         step: "write_line",
@@ -213,7 +237,9 @@ export const mockApi: Api = {
         ms: 1640,
         thinking: moment === "end"
           ? "The answer was a sunset over the sea. They got close with the sky."
-          : `They said “${last?.text ?? ""}”. The answer is a ▇▇▇▇▇▇ over the sea. Their guess shares the sky but misses the time of day. Nudge toward the end of the day without saying it.`,
+          : moment === "hint"
+            ? "Give one more detail about the scene and save its name for the reveal."
+            : `They said “${last?.text ?? ""}”. The answer is a ▇▇▇▇▇▇ over the sea. Their guess shares the sky but misses the time of day. Nudge toward the end of the day without saying it.`,
         output: line,
       }],
     };
@@ -226,6 +252,7 @@ export const mockApi: Api = {
       target: TARGET,
       guesses: r.guesses,
       won: r.won,
+      hints_used: r.hintsUsed,
       share: `Hot / Cold · ${r.won ? r.guesses.length : "X"}/${MAX}\n${squares}`,
       events: [],
     };

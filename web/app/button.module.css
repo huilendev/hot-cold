@@ -1,0 +1,310 @@
+.button {
+  --button-fill: var(--button-background, transparent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  min-height: var(--control-height, var(--space-12));
+  padding: 0 var(--button-padding-inline, var(--space-4));
+  border: 1px solid var(--button-border, transparent);
+  border-radius: var(--button-radius, var(--radius));
+  background: var(--button-fill);
+  color: var(--button-color, inherit);
+  font-family: var(--font-heading, var(--font-text)), system-ui, sans-serif;
+  font-size: var(--button-text-size, var(--text-body));
+  font-synthesis: none;
+  font-weight: 400;
+  line-height: var(--leading-compact);
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 150ms ease, transform 120ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .button:not(:where(.primary, .success, .danger, .secondary.large)):hover:not(:disabled) {
+    --button-fill: var(--surface-inset);
+  }
+}
+
+.button:not(:where(.primary, .success, .danger, .secondary.large)):active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.button:disabled:not(.loading, .photo) {
+  cursor: default;
+}
+
+.content {
+  white-space: nowrap;
+}
+
+.button:not(.photo) .content {
+  /* Hardtack's visible glyphs sit above the center of its line box. */
+  transform: translateY(1px);
+  transform: translateY(round(nearest, 0.08em, 1px));
+}
+
+.loading {
+  cursor: progress;
+}
+
+.loading .content {
+  opacity: 0;
+}
+
+.loader {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+}
+
+.loader > span {
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  opacity: 0.3;
+  animation: pixel-pulse 900ms steps(1, end) infinite;
+}
+
+.loader > span:nth-child(2) {
+  animation-delay: -600ms;
+  opacity: 1;
+}
+
+.loader > span:nth-child(3) {
+  animation-delay: -300ms;
+}
+
+@keyframes pixel-pulse {
+  0% { opacity: 1; }
+  33.333%, 100% { opacity: 0.3; }
+}
+
+.large {
+  min-width: clamp(5.5rem, 14vw, 9rem);
+  min-height: 3.75rem;
+  --button-padding-inline: var(--space-2);
+  --button-text-size: var(--text-xs);
+}
+
+@media (max-width: 360px) {
+  .large {
+    --button-padding-inline: var(--space-1);
+  }
+}
+
+@media (min-width: 30rem) {
+  .large {
+    --button-padding-inline: var(--space-3);
+    --button-text-size: var(--text-body);
+  }
+}
+
+@media (min-width: 48rem) {
+  .large {
+    --button-padding-inline: var(--space-6);
+    --button-text-size: var(--text-heading);
+  }
+}
+
+.primary,
+.success,
+.danger {
+  --button-color: var(--surface);
+}
+
+.button:where(.primary, .success, .danger, .secondary.large) {
+  --button-highlight-size: 2px;
+  --button-depth-size: 3px;
+  --button-highlight: color-mix(in srgb, var(--button-fill) 84%, var(--surface));
+  --button-depth: color-mix(in srgb, var(--button-fill) 84%, var(--ink-deep));
+  --button-border: var(--button-depth);
+  isolation: isolate;
+  border-color: transparent;
+  background: transparent;
+}
+
+.button:where(.primary, .success, .danger, .secondary.large)::before,
+.button:where(.primary, .success, .danger, .secondary.large)::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.button:where(.primary, .success, .danger, .secondary.large)::before {
+  z-index: -1;
+  border: 1px solid var(--button-border);
+  background: var(--button-fill);
+  box-shadow:
+    inset 0 var(--button-highlight-size) 0 var(--button-highlight),
+    inset 0 calc(-1 * var(--button-depth-size)) var(--button-depth);
+}
+
+/* The shadow stays at ground level as the face moves. */
+.button:where(.primary, .success, .danger, .secondary.large)::after {
+  z-index: -2;
+  background: var(--shadow-edge);
+  translate: 0 2px;
+}
+
+.button:where(.primary, .success, .danger, .secondary.large)::before,
+.button:where(.primary, .success, .danger, .secondary.large) > .content {
+  translate: 0 var(--button-face-y, 0px);
+  transition: translate 120ms ease-out;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .button:where(.primary, .success, .danger, .secondary.large):hover:not(:disabled, :active) {
+    --button-face-y: -2px;
+  }
+}
+
+.button:where(.primary, .success, .danger, .secondary.large):active:not(:disabled) {
+  --button-highlight-size: 1px;
+  --button-depth-size: 1px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .button:where(.primary, .success, .danger, .secondary.large):active:not(:disabled) {
+    --button-face-y: 1px;
+  }
+}
+
+.primary {
+  --button-background: var(--ink);
+  --button-highlight: var(--muted);
+  --button-depth: var(--ink-deep);
+}
+
+.secondary {
+  --button-color: var(--ink);
+  --button-border: var(--line-control);
+}
+
+.tertiary {
+  text-decoration: none;
+  --button-color: var(--muted);
+  --button-radius: 0.625rem;
+  min-height: 2.75rem;
+  padding-inline: var(--space-2);
+  font: 600 var(--text-body)/var(--leading-compact) var(--font-text), system-ui, sans-serif;
+}
+
+@media (min-width: 48rem) {
+  .tertiary {
+    padding-inline: var(--space-3);
+  }
+}
+
+.button.tertiary .content {
+  transform: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :global(.bar-actions) .tertiary:hover:not(:disabled, [aria-expanded="true"]) {
+    --button-fill: var(--surface-depth);
+    --button-color: var(--ink);
+  }
+}
+
+.tertiary.helpToggle {
+  gap: var(--space-2);
+}
+
+.tertiary.helpToggle::before {
+  content: "";
+  inline-size: 0.95em;
+  block-size: 0.8em;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  box-shadow: inset -0.24em 0 currentColor;
+}
+
+@media (width <= 22.5rem) {
+  .tertiary.helpToggle {
+    inline-size: 2.75rem;
+  }
+
+  .tertiary.helpToggle .content {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+.secondary.large,
+.success:disabled:not(.loading) {
+  --button-background: var(--surface);
+  --button-border: var(--line);
+  --button-highlight: var(--surface);
+  --button-depth: var(--surface-depth);
+}
+
+.success:disabled:not(.loading) {
+  --button-color: var(--muted);
+}
+
+.button.helpToggle[aria-expanded="true"] {
+  --button-fill: var(--ink);
+  --button-color: var(--surface);
+  --button-border: var(--ink-deep);
+  --button-highlight: var(--muted);
+  --button-depth: var(--ink-deep);
+  --button-face-y: 1px;
+}
+
+.success {
+  --button-background: var(--success);
+}
+
+.danger {
+  --button-background: var(--danger);
+}
+
+.photo {
+  --button-background: var(--surface-inset);
+  --button-color: var(--ink);
+
+  display: block;
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: var(--photo-ratio, 4 / 3);
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.photo .content {
+  display: block;
+  height: 100%;
+}
+
+.photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo:disabled:not(.loading) {
+  opacity: 0.48;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+
+  .button:not(:where(.primary, .success, .danger, .secondary.large)):active:not(:disabled) {
+    transform: none;
+  }
+
+  .loader > span {
+    animation: none;
+  }
+}

@@ -1,0 +1,74 @@
+.confetti {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.origin {
+  position: absolute;
+  inset-block-start: 18%;
+}
+
+.left {
+  left: 8%;
+}
+
+.right {
+  right: 8%;
+}
+
+.piece {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 7px;
+  height: 7px;
+  background: var(--piece-color);
+  box-shadow: 1px 1px color-mix(in srgb, var(--ink) 30%, transparent);
+  opacity: 0;
+  animation: scatter 840ms linear both;
+  animation-delay: calc(var(--win-fill-duration, 650ms) + var(--piece-delay));
+}
+
+.piece:nth-child(3n) {
+  width: 4px;
+  height: 10px;
+}
+
+.piece:nth-child(3n + 1) {
+  width: 9px;
+  height: 4px;
+}
+
+@keyframes scatter {
+  from {
+    transform: translate3d(0, 0, 0) scale(0.95);
+    opacity: 0;
+    animation-timing-function: var(--ease-out);
+  }
+
+  12% {
+    opacity: 1;
+  }
+
+  34% {
+    transform: translate3d(calc(var(--piece-travel) * 0.56), var(--piece-rise), 0)
+      rotate(calc(var(--piece-spin) * 0.4));
+  }
+
+  65% {
+    opacity: 1;
+  }
+
+  to {
+    transform: translate3d(var(--piece-travel), var(--piece-fall), 0) rotate(var(--piece-spin));
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti {
+    display: none;
+  }
+}
